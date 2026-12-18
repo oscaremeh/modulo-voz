@@ -1,0 +1,6 @@
+mac/bin/
+modelos
+__pycache__/
+*.pyc
+.DS_Store
+*.wav
