@@ -111,6 +111,11 @@ class PruebaComando(unittest.TestCase):
         self.assertIn("Safari, Notes, Calendar, Spotify", p)
         self.assertNotIn("Notas, Calendario", p)
 
+    def test_prompt_prohibe_decir_la_hora_en_respuesta(self):
+        p = pensar.armar_prompt(AHORA)
+        self.assertIn("Nunca digas la hora actual", p)
+        self.assertIn("el programa añade la hora del reloj", p)
+
 
 class PruebaJson(unittest.TestCase):
     def decidir(self, salida):

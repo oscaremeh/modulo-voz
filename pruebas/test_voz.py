@@ -1,5 +1,6 @@
 """Pruebas del arranque (voz.py) con piezas falsas: sin micrófono, sin Claude, sin osascript."""
 import io
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -105,6 +106,93 @@ class PruebasRevisar(unittest.TestCase):
     def test_ayuda_de_permisos_en_espanol(self):
         self.assertIn("Micrófono", voz.AYUDA_PERMISOS["microfono"])
         self.assertIn("Accesibilidad", voz.AYUDA_PERMISOS["accesibilidad"])
+
+
+class PruebasRevisarPermisosYModelo(unittest.TestCase):
+    """--revisar no dice «todo listo» sin permisos o con un modelo vacío."""
+
+    def setUp(self):
+        import tempfile
+        self.carpeta = Path(tempfile.mkdtemp())
+        self.tecla = self.carpeta / "tecla"
+        self.tecla.write_text("")
+        self.modelo = self.carpeta / "propio.bin"
+        with open(str(self.modelo), "wb") as f:
+            f.truncate(voz.MINIMO_MODELO_PROPIO)
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(str(self.carpeta), ignore_errors=True)
+
+    def _correr_con(self, lineas):
+        def correr(comando, **kw):
+            self.assertEqual(comando[-1], "--permisos")
+            return subprocess.CompletedProcess(comando, 0, lineas, "")
+        return correr
+
+    def _revisar(self, correr, modelo=None, **kw):
+        salida = io.StringIO()
+        with mock.patch.object(voz.escuchar, "buscar_whisper", return_value="/bin/whisper"), \
+                mock.patch.object(voz.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(voz, "ruta_modelo", return_value=modelo or self.modelo), \
+                mock.patch.object(voz, "BIN_TECLA", self.tecla), \
+                mock.patch.object(voz.sys, "platform", "darwin"), \
+                redirect_stdout(salida):
+            ok = voz.revisar(correr=correr, **kw)
+        return ok, salida.getvalue()
+
+    def test_todo_bien(self):
+        ok, texto = self._revisar(self._correr_con(
+            "PERMISO microfono si\nPERMISO accesibilidad si\n"))
+        self.assertTrue(ok)
+        self.assertIn("Micrófono y Accesibilidad", texto)
+
+    def test_sin_microfono_no_dice_todo_listo(self):
+        ok, texto = self._revisar(self._correr_con(
+            "PERMISO microfono pendiente\nPERMISO accesibilidad si\n"))
+        self.assertFalse(ok)
+        self.assertIn("MICRÓFONO", texto)
+        self.assertNotIn("✓", texto)
+
+    def test_sin_accesibilidad(self):
+        ok, texto = self._revisar(self._correr_con(
+            "PERMISO microfono si\nPERMISO accesibilidad no\n"))
+        self.assertFalse(ok)
+        self.assertIn("ACCESIBILIDAD", texto)
+
+    def test_si_la_tecla_no_contesta_no_dice_listo(self):
+        def correr(comando, **kw):
+            raise OSError("no corre")
+        ok, texto = self._revisar(correr)
+        self.assertFalse(ok)
+        self.assertIn("permisos", texto)
+
+    def test_modelo_vacio(self):
+        vacio = self.carpeta / "vacio.bin"
+        vacio.write_bytes(b"")
+        ok, texto = self._revisar(self._correr_con(
+            "PERMISO microfono si\nPERMISO accesibilidad si\n"), modelo=vacio)
+        self.assertFalse(ok)
+        self.assertIn("vacío o incompleto", texto)
+
+    def test_modelo_oficial_a_medias(self):
+        carpeta_modelos = self.carpeta / "modelos"
+        carpeta_modelos.mkdir()
+        medio = carpeta_modelos / "ggml-base.bin"
+        with open(str(medio), "wb") as f:
+            f.truncate(voz.TAMANOS_MODELO["ggml-base.bin"] - 1)
+        with mock.patch.object(voz, "RAIZ", self.carpeta):
+            self.assertIn("incompleto", voz.problema_modelo(medio))
+            with open(str(medio), "r+b") as f:
+                f.truncate(voz.TAMANOS_MODELO["ggml-base.bin"])
+            self.assertIsNone(voz.problema_modelo(medio))
+
+    def test_al_arrancar_no_revisa_permisos(self):
+        def correr(comando, **kw):
+            raise AssertionError("no debe preguntar permisos al arrancar")
+        ok, texto = self._revisar(correr, con_permisos=False)
+        self.assertTrue(ok)
+        self.assertIn("Todo instalado", texto)
 
 
 class PruebasTrabajo(unittest.TestCase):
@@ -248,3 +336,27 @@ class RutaModelo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasHoraEnOrdenDoble(unittest.TestCase):
+    ahora = datetime(2026, 12, 18, 17, 42)
+
+    def test_agrega_la_hora_del_reloj(self):
+        r = voz.con_hora_si_la_piden("abre Safari y dime qué hora es",
+                                     {"accion": "abrir_app"}, "Listo, ya abrí Safari.", self.ahora)
+        self.assertEqual(r, "Listo, ya abrí Safari. " + voz.acciones.decir_hora(self.ahora))
+
+    def test_no_la_repite(self):
+        hora = voz.acciones.decir_hora(self.ahora)
+        r = voz.con_hora_si_la_piden("qué hora es", {"accion": "decir_hora"}, hora, self.ahora)
+        self.assertEqual(r, hora)
+
+    def test_sin_pedir_hora_no_cambia(self):
+        r = voz.con_hora_si_la_piden("recuérdame comer a la hora de siempre",
+                                     {"accion": "crear_recordatorio"}, "Listo.", self.ahora)
+        self.assertEqual(r, "Listo.")
+
+    def test_no_permitida_no_agrega(self):
+        r = voz.con_hora_si_la_piden("borra todo y dime qué hora es",
+                                     {"accion": "no_permitida"}, "Eso no lo hago.", self.ahora)
+        self.assertEqual(r, "Eso no lo hago.")

@@ -10,7 +10,7 @@ import re
 import subprocess
 import unicodedata
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
 
 TIEMPO_MAXIMO = 30
@@ -29,13 +29,30 @@ _APP_VALIDA = re.compile(r"^[0-9A-Za-zÀ-ÖØ-öø-ÿ][0-9A-Za-zÀ-ÖØ-öø-ÿ 
 
 APP_BLOQUEADA = "Esa app no la abro por seguridad."
 
-# Apps que pueden correr código o mostrar contraseñas. Se comparan sin mayúsculas ni acentos.
+# Apps que pueden correr código, tocar discos o mostrar contraseñas.
+# Se comparan sin mayúsculas, sin acentos y también sin espacios.
 _APPS_BLOQUEADAS = frozenset([
     "terminal", "iterm", "iterm2", "script editor", "editor de scripts", "automator",
-    "shortcuts", "atajos", "keychain access", "acceso a llaveros", "console", "consola",
-    "warp", "ghostty", "alacritty", "kitty", "hyper", "xcode", "visual studio code", "code",
-    "cursor",
+    "shortcuts", "atajos", "keychain access", "acceso a llaveros", "llavero", "llaveros",
+    "console", "consola", "warp", "ghostty", "alacritty", "kitty", "hyper", "xcode",
+    "visual studio code", "code", "vscode", "vscodium", "cursor",
+    "disk utility", "utilidad de discos", "activity monitor", "monitor de actividad",
 ])
+_APPS_BLOQUEADAS_SIN_ESPACIOS = frozenset(a.replace(" ", "") for a in _APPS_BLOQUEADAS)
+
+# Identificadores de paquete (bundle id) de esas mismas apps, en minúsculas.
+_BUNDLES_BLOQUEADOS = frozenset([
+    "com.apple.terminal", "com.googlecode.iterm2", "com.apple.scripteditor2",
+    "com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts",
+    "com.apple.keychainaccess", "com.apple.console", "com.apple.diskutility",
+    "com.apple.activitymonitor", "com.apple.dt.xcode", "com.microsoft.vscode",
+    "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
+    "dev.warp.warp-stable", "dev.warp.warp", "com.mitchellh.ghostty", "org.alacritty",
+    "io.alacritty", "net.kovidgoyal.kitty", "co.zeit.hyper",
+])
+
+# «com.apple.Terminal», «dev.warp.Warp-Stable»: dos o más partes separadas por puntos, sin espacios.
+_ES_BUNDLE = re.compile(r"^[a-z0-9][a-z0-9\-]*(\.[a-z0-9][a-z0-9\-]*)+$")
 
 # Nombre en español (normalizado) -> nombre que entiende `open -a`.
 _APPS_EN_ESPANOL = {
@@ -105,9 +122,33 @@ def nombre_app_macos(nombre):
     return _APPS_EN_ESPANOL.get(_normalizar(nombre), nombre)
 
 
+def _claves_app(nombre):
+    # type: (str) -> List[str]
+    """Formas comparables de un nombre: ruta -> último componente, sin «.app», y bundle id."""
+    base = _normalizar(nombre).rstrip("/ ")
+    base = base.rsplit("/", 1)[-1].strip()
+    if base.endswith(".app"):
+        base = base[:-4].strip()
+    claves = [base]
+    if _ES_BUNDLE.match(base):
+        claves.append(base)  # el bundle completo se revisa aparte
+        ultimo = base.rsplit(".", 1)[-1]
+        claves.append(ultimo)
+        claves.append(ultimo.split("-", 1)[0])  # «warp-stable» -> «warp»
+    return claves
+
+
 def app_bloqueada(nombre):
-    # type: (str) -> bool
-    return _normalizar(nombre) in _APPS_BLOQUEADAS
+    # type: (Any) -> bool
+    if not isinstance(nombre, str):
+        return False
+    claves = _claves_app(nombre)
+    if claves[0] in _BUNDLES_BLOQUEADOS:
+        return True
+    for clave in claves:
+        if clave in _APPS_BLOQUEADAS or clave.replace(" ", "") in _APPS_BLOQUEADAS_SIN_ESPACIOS:
+            return True
+    return False
 
 
 def comando_osascript(script, argumentos):
@@ -136,6 +177,72 @@ def decir_hora(ahora):
     return "%s %d:%02d %s." % (inicio, hora, ahora.minute, parte)
 
 
+_NUMEROS = (r"(?:\d{1,2}(?::\d{2})?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce"
+            r"|mediod[ií]a|medianoche)")
+_MINUTOS = (r"(?:\d{1,2}|cuarto|media|cinco|diez|quince|veinte|veinticinco|treinta|cuarenta"
+            r"|cuarenta\s+y\s+cinco|cincuenta)")
+
+# Frases que dicen la hora ACTUAL: «son las 3:10», «es la una», «ahora son las 15:20»,
+# «la hora es 3:10». «Te lo recuerdo mañana a las 9» NO entra: ahí no hay «son las/es la».
+_HORA_ACTUAL = re.compile(
+    r"(?:\s*,\s*|\s*;\s*|\s+y\s+)?"
+    r"\b(?:(?:ahora|ya|justo\s+ahora|en\s+este\s+momento)\s*,?\s+)?"
+    r"(?:(?:la\s+hora\s+(?:actual\s+)?es(?:\s+de)?|(?:son|es))"
+    r"\s+(?:(?:exactamente|justo)\s+)?(?:las?\s+)?)"
+    r"(?<=\s)" + _NUMEROS + r"\b"
+    r"(?:\s+(?:y|con|menos)\s+" + _MINUTOS + r"\b(?:\s+minutos)?)?"
+    r"(?:\s+en\s+punto)?"
+    r"(?:\s+(?:de\s+la\s+(?:mañana|tarde|noche|madrugada)|del\s+mediod[ií]a"
+    r"|[ap]\.?\s?m\b\.?|hrs?\b\.?|horas\b))?",
+    re.IGNORECASE)
+
+def _quitar_hora_inventada(respuesta):
+    # type: (str) -> Tuple[str, bool]
+    """Quita de la respuesta de Claude las frases que dicen la hora actual.
+
+    Devuelve (texto limpio, si había hora). La hora real la pone después el reloj.
+    """
+    oraciones = re.split(r"(?<=[.!?…])\s+", respuesta.strip())
+    limpias = []  # type: List[str]
+    hubo = False
+    for oracion in oraciones:
+        nueva = oracion
+        for m in reversed(list(_HORA_ACTUAL.finditer(oracion))):
+            frase = m.group(0)
+            # «son 3» o «es 1» a secas (sin «las/la») no cuentan como hora.
+            if not re.search(r"\bla\s+hora\b|\blas?\s+\S+", frase, re.IGNORECASE):
+                continue
+            nueva = nueva[:m.start()] + nueva[m.end():]
+            hubo = True
+        if nueva is oracion:
+            limpias.append(oracion)
+            continue
+        nueva = re.sub(r"\s+([,.;:!?…])", r"\1", nueva)
+        nueva = re.sub(r"^(?:[\s,;:.¡¿]+|y\s+)+", "", nueva, flags=re.IGNORECASE)
+        nueva = re.sub(r"[\s,;:]+([.!?…]*)$", r"\1", nueva).strip()
+        if not re.search(r"[0-9A-Za-zÀ-ÿ]", nueva):
+            continue
+        nueva = nueva[0].upper() + nueva[1:]
+        if nueva[-1] not in ".!?…":
+            nueva += "."
+        limpias.append(nueva)
+    return " ".join(limpias), hubo
+
+
+def _con_hora_real(respuesta, ahora, por_defecto):
+    # type: (str, datetime, str) -> str
+    """Si Claude dijo una hora actual, se cambia por la del reloj del sistema."""
+    limpia, hubo = _quitar_hora_inventada(respuesta)
+    if not hubo:
+        return respuesta or por_defecto
+    base = limpia or por_defecto
+    if not base:
+        return decir_hora(ahora)
+    if base[-1] not in ".!?…":
+        base += "."
+    return base + " " + decir_hora(ahora)
+
+
 def _correr(correr, comando):
     # type: (Callable[..., Any], List[str]) -> Any
     return correr(comando, capture_output=True, text=True, timeout=TIEMPO_MAXIMO,
@@ -154,11 +261,14 @@ def _error_osascript(salida, app, fallo):
 def _abrir_app(p, correr):
     # type: (Dict[str, str], Callable[..., Any]) -> Optional[str]
     nombre = (p.get("app") or "").strip()
+    # Primero la lista de bloqueo: una ruta o un bundle id de Terminal también se rechaza así.
+    if app_bloqueada(nombre):
+        return APP_BLOQUEADA
     if not app_valida(nombre):
         return "Ese nombre de app no me suena válido."
     nombre_macos = nombre_app_macos(nombre)
-    # Se revisa antes y después de traducir el nombre.
-    if app_bloqueada(nombre) or app_bloqueada(nombre_macos):
+    # Se revisa también después de traducir el nombre.
+    if app_bloqueada(nombre_macos):
         return APP_BLOQUEADA
     r = _correr(correr, ["open", "-a", nombre_macos])
     if r.returncode != 0:
@@ -246,13 +356,13 @@ def ejecutar(decision, ahora=None, correr=subprocess.run):
         if accion == "decir_hora":
             return decir_hora(ahora)
         if accion == "responder":
-            return respuesta or NO_ENTENDI
+            return _con_hora_real(respuesta, ahora, "") or NO_ENTENDI
         if accion in _EJECUTORES:
             funcion, por_defecto = _EJECUTORES[accion]
             error = funcion(parametros, correr)
             if error:
                 return error
-            return respuesta or por_defecto
+            return _con_hora_real(respuesta, ahora, por_defecto)
         return NO_ENTENDI
     except subprocess.TimeoutExpired:
         # Lo más común: macOS está mostrando el aviso de permiso de Automatización.

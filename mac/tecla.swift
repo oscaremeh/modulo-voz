@@ -3,6 +3,7 @@
 //
 // Compilar: swiftc -O mac/tecla.swift -o mac/bin/tecla
 // Uso:      mac/bin/tecla --carpeta DIR
+//           mac/bin/tecla --permisos   (solo revisa permisos y sale)
 //
 // Líneas que imprime:
 //   PERMISO_FALTA microfono | PERMISO_FALTA accesibilidad
@@ -147,7 +148,24 @@ func revisarAccesibilidad() -> Bool {
     return AXIsProcessTrustedWithOptions(opciones)
 }
 
+/// Modo --permisos: solo dice cómo están los permisos, sin pedirlos, y sale.
+///   PERMISO microfono si|no|pendiente
+///   PERMISO accesibilidad si|no
+func reportarPermisos() -> Never {
+    let mic: String
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .authorized: mic = "si"
+    case .notDetermined: mic = "pendiente"
+    default: mic = "no"
+    }
+    emitir("PERMISO microfono \(mic)")
+    emitir("PERMISO accesibilidad \(AXIsProcessTrusted() ? "si" : "no")")
+    exit(0)
+}
+
 // MARK: - Arranque
+
+if CommandLine.arguments.contains("--permisos") { reportarPermisos() }
 
 let teclaOptionDerecha: UInt16 = 61
 let teclaEsc: UInt16 = 53

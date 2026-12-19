@@ -58,11 +58,12 @@ python3 voz.py
 | Que se calle | **Esc**, o mantén la tecla y di «para» |
 | Apagarlo | **Ctrl+C** en la terminal |
 | Probar sin micrófono | `python3 voz.py --texto "qué hora es"` |
-| Revisar la instalación | `python3 voz.py --revisar` |
+| Revisar instalación y permisos | `python3 voz.py --revisar` |
 
 ## Seguridad
 
 - **Lista cerrada:** Claude solo puede elegir entre abrir una app, buscar en Safari, crear una nota, crear un recordatorio, decir la hora o contestar. No corre comandos de terminal y no abre apps que corren código (Terminal, Editor de Scripts, Automator, Atajos, editores de código, Llaveros).
+- **No inventa con el silencio:** si el audio viene vacío, Whisper a veces «oye» frases como «Subtitulado por la comunidad de Amara.org»; esas se tiran y no llegan a Claude.
 - **Nada que borre, envíe ni pague.** Esas acciones no existen; si se lo pides, te dice «Eso no lo hago: no borro, no envío ni pago nada».
 - **Siempre lo puedes parar:** Esc, o mantener la tecla y decir «para», lo callan y cancelan lo que esté haciendo: si Claude todavía estaba pensando, la acción ya no se hace. Ctrl+C lo apaga.
 - Lo que dices nunca se pega dentro de un AppleScript: va como dato aparte, después de `--`, así que ni un texto que empiece con `-e` se toma como código.

@@ -86,6 +86,8 @@ def armar_prompt(ahora):
         "- no_permitida: {}\n"
         "- parar: {}  (si piden que te calles o te detengas)\n\n"
         "Si piden abrir una app y además buscar algo en la web, usa buscar_web.\n"
+        "Nunca digas la hora actual dentro de \"respuesta\"; si piden la hora junto con otra acción, "
+        "elige la otra acción y el programa añade la hora del reloj (no menciones la hora ni que se dirá).\n"
         "Seguridad: NUNCA se permite borrar, eliminar, enviar, mandar, publicar, comprar ni pagar nada "
         "(correos, mensajes, archivos, compras, transferencias). Para eso usa siempre no_permitida "
         "con respuesta \"%s\"\n\n"

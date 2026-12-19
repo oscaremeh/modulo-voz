@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import unicodedata
 
 __all__ = [
     "ErrorEscuchar",
@@ -184,13 +185,84 @@ _TIEMPOS = re.compile(r"\[\d{2}:\d{2}[:.\d]*\s*-->\s*\d{2}:\d{2}[:.\d]*\]")
 _ESPACIOS = re.compile(r"\s+")
 
 
+# Frases que whisper inventa cuando el audio está en silencio (vienen de los
+# subtítulos con los que se entrenó). Se comparan ya normalizadas: sin
+# mayúsculas, acentos ni puntuación.
+_ALUCINACIONES = (
+    "Subtitulado por la comunidad de Amara.org",
+    "Subtítulos por la comunidad de Amara.org",
+    "Subtítulos realizados por la comunidad de Amara.org",
+    "Amara.org",
+    "Gracias por ver",
+    "Gracias por ver el video",
+    "Gracias por ver el vídeo",
+    "¡Gracias!",
+    "Gracias.",
+    "Suscríbete",
+    "Suscríbete al canal",
+    "Thanks for watching",
+    "Thank you for watching",
+    "Thank you.",
+    "Subtitles by the Amara.org community",
+    "Música",
+    "...",
+)
+
+# Crédito de Amara.org pegado al final de una frase real, con o sin punto
+# antes: «Abre Safari. Subtitulado por la comunidad de Amara.org».
+_CREDITO_AMARA = re.compile(
+    r"(?:^|(?<=[\s.,;:!?]))(?:subt[ií]tul\w*|subtitles)\b[^.!?]*?"
+    r"amara\s*\.\s*org(?:\s+community)?[\s.!?]*$",
+    re.IGNORECASE,
+)
+_ORACIONES = re.compile(r"(?<=[.!?…])\s+")
+
+
+def _normalizar(texto):
+    """Minúsculas, sin acentos y sin puntuación, para comparar frases."""
+    texto = unicodedata.normalize("NFD", (texto or "").lower())
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    texto = re.sub(r"[^\w]+", " ", texto)
+    return _ESPACIOS.sub(" ", texto).strip()
+
+
+_ALUCINACIONES_NORMALIZADAS = frozenset(_normalizar(f) for f in _ALUCINACIONES)
+
+
+def _es_alucinacion(frase):
+    """True si la frase está vacía, es solo puntuación o es una alucinación."""
+    normal = _normalizar(frase)
+    return not normal or normal in _ALUCINACIONES_NORMALIZADAS
+
+
+def _quitar_alucinaciones(texto):
+    """Quita el crédito de Amara.org del final y descarta texto inventado.
+
+    Devuelve ``""`` si todo lo que queda es una alucinación conocida de
+    whisper (o solo puntuación). Una frase real como «Abre Notas» se queda.
+    """
+    texto = _CREDITO_AMARA.sub("", texto).strip()
+    oraciones = [o for o in _ORACIONES.split(texto) if o.strip()]
+    # Un «Amara.org» suelto al final también es crédito, no voz.
+    while oraciones and "amara org" in _normalizar(oraciones[-1]):
+        oraciones.pop()
+    if all(_es_alucinacion(o) for o in oraciones):
+        return ""
+    texto = " ".join(oraciones).strip()
+    return texto.rstrip(" ,;:-").strip()
+
+
 def limpiar_texto(texto):
-    """Quita marcas tipo ``[BLANK_AUDIO]`` / ``(música)`` y espacios de sobra."""
+    """Quita marcas tipo ``[BLANK_AUDIO]`` / ``(música)`` y espacios de sobra.
+
+    También descarta lo que whisper inventa en silencio («Subtitulado por la
+    comunidad de Amara.org», «Gracias por ver», …) y devuelve ``""`` en ese caso.
+    """
     texto = _TIEMPOS.sub(" ", texto or "")
     texto = _MARCAS.sub(" ", texto)
     texto = _ESPACIOS.sub(" ", texto).strip()
     texto = re.sub(r"\s+([,.;:!?])", r"\1", texto)
-    return texto
+    return _quitar_alucinaciones(texto)
 
 
 PISTA_VOCABULARIO = "Abre Safari. Recuérdame grabar mañana. Notas, Recordatorios, Spotify."

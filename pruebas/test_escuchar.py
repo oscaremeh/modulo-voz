@@ -164,6 +164,112 @@ class PruebaLimpiarTexto(unittest.TestCase):
         )
 
 
+ALUCINACIONES = (
+    "Subtitulado por la comunidad de Amara.org",
+    "Subtítulos por la comunidad de Amara.org",
+    "Subtítulos realizados por la comunidad de Amara.org",
+    "Amara.org",
+    "Gracias por ver",
+    "Gracias por ver el video",
+    "Gracias por ver el vídeo",
+    "¡Gracias!",
+    "Gracias.",
+    "Suscríbete",
+    "Suscríbete al canal",
+    "Thanks for watching",
+    "Thank you for watching",
+    "Thank you.",
+    "Subtitles by the Amara.org community",
+    "Música",
+    "...",
+)
+
+
+class PruebaAlucinaciones(unittest.TestCase):
+    def test_cada_alucinacion_queda_vacia(self):
+        for frase in ALUCINACIONES:
+            with self.subTest(frase=frase):
+                self.assertEqual(limpiar_texto(frase), "")
+
+    def test_sin_importar_mayusculas_acentos_ni_puntuacion(self):
+        for frase in (
+            "SUBTITULADO POR LA COMUNIDAD DE AMARA.ORG.",
+            "  subtitulos por la comunidad de amara org ",
+            "gracias por ver el video!!",
+            "¡Suscríbete al canal!",
+            "Thank you for watching!",
+            "MUSICA",
+            "gracias",
+            "\n Gracias. \n",
+        ):
+            with self.subTest(frase=frase):
+                self.assertEqual(limpiar_texto(frase), "")
+
+    def test_varias_alucinaciones_juntas(self):
+        self.assertEqual(
+            limpiar_texto("Gracias por ver el video. Suscríbete al canal."), ""
+        )
+
+    def test_vacio_o_solo_puntuacion(self):
+        for frase in ("", None, "   ", "...", "…", ". . .", "?!", "-", "[BLANK_AUDIO] ..."):
+            with self.subTest(frase=frase):
+                self.assertEqual(limpiar_texto(frase), "")
+
+    def test_quita_credito_amara_al_final(self):
+        casos = {
+            "Abre Safari. Subtitulado por la comunidad de Amara.org":
+                "Abre Safari.",
+            "Abre Safari. Subtítulos realizados por la comunidad de Amara.org.":
+                "Abre Safari.",
+            "Abre Safari Subtítulos por la comunidad de Amara.org":
+                "Abre Safari",
+            "Pon música. Subtitles by the Amara.org community":
+                "Pon música.",
+            "Recuérdame grabar mañana. Amara.org":
+                "Recuérdame grabar mañana.",
+        }
+        for sucio, limpio in casos.items():
+            with self.subTest(sucio=sucio):
+                self.assertEqual(limpiar_texto(sucio), limpio)
+
+    def test_comandos_reales_se_quedan(self):
+        for frase in (
+            "para",
+            "Para.",
+            "abre Notas",
+            "qué hora es",
+            "¿Qué hora es?",
+            "Abre Spotify y pon música",
+            "Gracias, ahora abre Safari.",
+            "Dile gracias a Ana",
+            "Abre Notas. Gracias.",
+        ):
+            with self.subTest(frase=frase):
+                self.assertEqual(limpiar_texto(frase), frase)
+
+    def test_transcribir_devuelve_vacio_si_alucina(self):
+        carpeta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, carpeta, True)
+        wav = os.path.join(carpeta, "voz.wav")
+        escribir_wav(wav, 32000)
+        modelo = os.path.join(carpeta, "ggml-small.bin")
+        with open(modelo, "wb") as archivo:
+            archivo.write(b"modelo")
+
+        def alucina(comando, **opciones):
+            return ResultadoFalso(stdout="\n Subtitulado por la comunidad de Amara.org\n")
+
+        def con_credito(comando, **opciones):
+            return ResultadoFalso(
+                stdout=" Abre Safari. Subtitulado por la comunidad de Amara.org\n"
+            )
+
+        self.assertEqual(transcribir(wav, modelo, correr=alucina, whisper="w"), "")
+        self.assertEqual(
+            transcribir(wav, modelo, correr=con_credito, whisper="w"), "Abre Safari."
+        )
+
+
 class PruebaTranscribir(unittest.TestCase):
     def setUp(self):
         self.carpeta = tempfile.mkdtemp()

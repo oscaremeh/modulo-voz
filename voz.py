@@ -10,6 +10,7 @@ Uso:
 import argparse
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -122,19 +123,71 @@ def ruta_modelo():
     return MODELO_DEFAULT
 
 
-def revisar():
-    """Revisa lo que hace falta. Regresa True si todo está listo."""
+# Tamaño exacto de los modelos que baja instalar.sh (los mismos que revisa él).
+TAMANOS_MODELO = {"ggml-small.bin": 487601967, "ggml-base.bin": 147951465}
+# Un modelo propio (MODULO_VOZ_WHISPER_MODELO) debe pesar al menos esto.
+MINIMO_MODELO_PROPIO = 10 * 1024 * 1024
+
+
+def problema_modelo(ruta):
+    """Regresa un texto con lo que está mal del modelo, o None si se ve completo."""
+    if not ruta.is_file():
+        return "Falta el modelo de Whisper ({}). Corre ./instalar.sh.".format(ruta)
+    tamano = ruta.stat().st_size
+    esperado = TAMANOS_MODELO.get(ruta.name)
+    if esperado is not None and ruta.parent.resolve() == (RAIZ / "modelos").resolve():
+        bien = tamano == esperado
+    else:
+        bien = tamano >= MINIMO_MODELO_PROPIO
+    if not bien:
+        return ("El modelo de Whisper está vacío o incompleto ({}). "
+                "Corre ./instalar.sh para bajarlo otra vez.".format(ruta))
+    return None
+
+
+def leer_permisos(tecla=BIN_TECLA, correr=subprocess.run):
+    """Pregunta a la tecla cómo están los permisos, sin pedirlos.
+
+    Regresa {"microfono": "si|no|pendiente", "accesibilidad": "si|no"} o {} si no se pudo.
+    """
+    try:
+        salida = correr([str(tecla), "--permisos"], capture_output=True,
+                        text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    permisos = {}
+    for linea in (salida.stdout or "").splitlines():
+        partes = linea.split()
+        if len(partes) == 3 and partes[0] == "PERMISO":
+            permisos[partes[1]] = partes[2]
+    return permisos
+
+
+def revisar(con_permisos=True, correr=subprocess.run):
+    """Revisa lo que hace falta. Regresa True si todo está listo.
+
+    Al arrancar normal se usa con_permisos=False: ahí la tecla misma pide los
+    permisos que falten (si se revisaran antes, la ventana de macOS nunca saldría).
+    """
     faltas = []
     if sys.platform != "darwin":
         faltas.append("Módulo Voz solo funciona en Mac.")
     if not escuchar.buscar_whisper():
         faltas.append("Falta whisper-cli. Corre ./instalar.sh (usa: brew install whisper-cpp).")
-    if not ruta_modelo().is_file():
-        faltas.append("Falta el modelo de Whisper ({}). Corre ./instalar.sh.".format(ruta_modelo()))
+    falla_modelo = problema_modelo(ruta_modelo())
+    if falla_modelo:
+        faltas.append(falla_modelo)
     if not shutil.which("claude"):
         faltas.append("Falta Claude Code (el comando `claude`). Instálalo y entra con tu cuenta.")
     if not BIN_TECLA.is_file():
         faltas.append("Falta compilar la tecla para hablar. Corre ./instalar.sh.")
+    elif con_permisos:
+        permisos = leer_permisos(BIN_TECLA, correr)
+        if not permisos:
+            faltas.append("No pude revisar los permisos. Corre ./instalar.sh otra vez.")
+        for nombre in ("microfono", "accesibilidad"):
+            if permisos and permisos.get(nombre) != "si":
+                faltas.append(AYUDA_PERMISOS[nombre])
     if not BIN_VENTANITA.is_file():
         print("Aviso: no está la ventanita; lo que oiga se verá aquí en la terminal.")
     if faltas:
@@ -142,8 +195,29 @@ def revisar():
         for f in faltas:
             print("  ✗ " + f)
         return False
-    print("✓ Todo instalado: Whisper, modelo, Claude Code y tecla para hablar.")
+    if con_permisos:
+        print("✓ Todo listo: Whisper, modelo, Claude Code, tecla para hablar y permisos "
+              "de Micrófono y Accesibilidad.")
+    else:
+        print("✓ Todo instalado: Whisper, modelo, Claude Code y tecla para hablar.")
     return True
+
+
+# «abre Safari y dime qué hora es»: la hora siempre sale del reloj, nunca de Claude.
+_PIDE_HORA = re.compile(r"qu[eé]\s+hora|dime\s+la\s+hora|la\s+hora\s+actual|what\s+time",
+                        re.IGNORECASE)
+
+
+def con_hora_si_la_piden(texto, decision, respuesta, ahora):
+    """Si en una orden doble piden la hora, la agrega con el reloj del sistema."""
+    if decision.get("accion") in ("decir_hora", "parar", "no_permitida"):
+        return respuesta
+    if not _PIDE_HORA.search(texto or ""):
+        return respuesta
+    hora = acciones.decir_hora(ahora)
+    if hora in respuesta:
+        return respuesta
+    return (respuesta.rstrip() + " " + hora).strip()
 
 
 def atender(texto, voz, ventana, ahora=None, trabajo=None):
@@ -165,6 +239,7 @@ def atender(texto, voz, ventana, ahora=None, trabajo=None):
     if trabajo:
         trabajo.revisar()  # ¿pidieron parar mientras Claude pensaba? Entonces no se hace nada.
     respuesta = acciones.ejecutar(decision, ahora, **kw)
+    respuesta = con_hora_si_la_piden(texto, decision, respuesta, ahora)
     if trabajo:
         trabajo.revisar()
     print("💬 " + respuesta)
@@ -270,14 +345,17 @@ def bucle(voz, ventana, crear_trabajo=Trabajo):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Módulo Voz: habla con tu Mac y Claude te contesta.")
-    p.add_argument("--revisar", action="store_true", help="solo revisa la instalación")
+    p.add_argument("--revisar", action="store_true",
+                   help="revisa la instalación y los permisos de Micrófono y Accesibilidad")
+    p.add_argument("--sin-permisos", action="store_true",
+                   help="con --revisar: no revisa permisos (lo usa instalar.sh)")
     p.add_argument("--texto", help="manda una orden escrita (sin micrófono)")
     p.add_argument("--wav", help="manda un audio WAV (sin tecla)")
     p.add_argument("--callado", action="store_true", help="no habla en voz alta")
     a = p.parse_args(argv)
 
     if a.revisar:
-        return 0 if revisar() else 1
+        return 0 if revisar(con_permisos=not a.sin_permisos) else 1
 
     voz = ventana = None
     try:
@@ -294,7 +372,7 @@ def main(argv=None):
             oir_wav(Path(a.wav), voz, ventana)
             voz.esperar()
             return 0
-        if not revisar():
+        if not revisar(con_permisos=False):
             return 1
         bucle(voz, ventana)
     except KeyboardInterrupt:

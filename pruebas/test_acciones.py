@@ -94,6 +94,31 @@ class PruebaApps(unittest.TestCase):
             self.assertEqual(r, acciones.APP_BLOQUEADA, app)
             self.assertEqual(correr.llamadas, [], app)
 
+    def test_rutas_y_bundle_ids_bloqueados(self):
+        for app in ("Terminal.app", "terminal.APP", "com.apple.Terminal", "COM.APPLE.TERMINAL",
+                    "/System/Applications/Utilities/Terminal.app", "/Applications/iTerm.app/",
+                    "com.googlecode.iterm2", "com.microsoft.VSCode", "dev.warp.Warp-Stable",
+                    "Visual Studio Code.app", "Llavero", "Acceso a Llaveros", "Keychain Access",
+                    "KeychainAccess", "com.apple.keychainaccess", "Utilidad de Discos", "Disk Utility",
+                    "com.apple.DiskUtility", "Monitor de Actividad", "Activity Monitor",
+                    "Editor de Scripts", "Script Editor", "com.apple.ScriptEditor2"):
+            correr = CorrerFalso()
+            r = acciones.ejecutar(decision("abrir_app", {"app": app}, "Listo"), AHORA, correr=correr)
+            self.assertEqual(r, acciones.APP_BLOQUEADA, app)
+            self.assertEqual(correr.llamadas, [], app)
+
+    def test_apps_permitidas_siguen_abriendo(self):
+        casos = (("Safari", "Safari"), ("Notas", "Notes"), ("Notes", "Notes"), ("Calendario", "Calendar"),
+                 ("Spotify", "Spotify"), ("Música", "Music"))
+        for dicho, real in casos:
+            self.assertFalse(acciones.app_bloqueada(dicho), dicho)
+            correr = CorrerFalso()
+            r = acciones.ejecutar(decision("abrir_app", {"app": dicho}, "Listo"), AHORA, correr=correr)
+            self.assertEqual(r, "Listo", dicho)
+            self.assertEqual(correr.llamadas, [["open", "-a", real]], dicho)
+        for nombre in ("Safari.app", "com.apple.Safari", "Pages 2.0", None, 5):
+            self.assertFalse(acciones.app_bloqueada(nombre), repr(nombre))
+
     def test_nombre_en_espanol_se_traduce(self):
         casos = (("Notas", "Notes"), ("notas", "Notes"), ("Música", "Music"), ("musica", "Music"),
                  ("Configuración", "System Settings"), ("Ajustes del Sistema", "System Settings"),
@@ -107,6 +132,57 @@ class PruebaApps(unittest.TestCase):
         correr = CorrerFalso(returncode=1, stderr="Unable to find application")
         r = acciones.ejecutar(decision("abrir_app", {"app": "Inventada"}), AHORA, correr=correr)
         self.assertEqual(r, "No encontré la app Inventada.")
+
+
+class PruebaHoraDelReloj(unittest.TestCase):
+    """La hora siempre sale del reloj, nunca de la respuesta de Claude."""
+
+    TARDE = datetime(2026, 12, 18, 17, 42)
+    HORA = "Son las 5:42 de la tarde."
+
+    def ejecutar(self, accion, parametros, respuesta):
+        return acciones.ejecutar(decision(accion, parametros, respuesta), self.TARDE, correr=CorrerFalso())
+
+    def test_orden_doble_usa_el_reloj(self):
+        r = self.ejecutar("abrir_app", {"app": "Safari"}, "Listo, son las 3:10")
+        self.assertEqual(r, "Listo. " + self.HORA)
+        self.assertNotIn("3:10", r)
+
+    def test_varias_formas_de_decir_la_hora(self):
+        casos = (
+            ("Listo, ya abrí Safari y son las 3:10.", "Listo, ya abrí Safari. "),
+            ("Son las 3:10 y ya abrí Safari.", "Ya abrí Safari. "),
+            ("Abrí Safari. Ahora son las 15:20 hrs.", "Abrí Safari. "),
+            ("Listo, la hora es 3:10 de la tarde.", "Listo. "),
+            ("Es la una en punto, ya abrí Safari.", "Ya abrí Safari. "),
+            ("Listo, son las tres y cuarto de la tarde.", "Listo. "),
+            ("Listo, ya son las 10 p.m.", "Listo. "),
+        )
+        for respuesta, inicio in casos:
+            r = self.ejecutar("abrir_app", {"app": "Safari"}, respuesta)
+            self.assertEqual(r, inicio + self.HORA, respuesta)
+
+    def test_solo_hora_usa_frase_por_defecto(self):
+        r = self.ejecutar("abrir_app", {"app": "Safari"}, "Son las 3")
+        self.assertEqual(r, "Listo, ya la abrí. " + self.HORA)
+        self.assertEqual(self.ejecutar("responder", {}, "Son las 3:10."), self.HORA)
+
+    def test_otras_acciones_tambien(self):
+        r = self.ejecutar("buscar_web", {"consulta": "clima"}, "Listo, ya te abrí la búsqueda, son las 9:00.")
+        self.assertEqual(r, "Listo, ya te abrí la búsqueda. " + self.HORA)
+        r = self.ejecutar("crear_nota", {"texto": "leche"}, "Guardé la nota. Es la 1:15.")
+        self.assertEqual(r, "Guardé la nota. " + self.HORA)
+
+    def test_hora_de_recordatorio_no_se_toca(self):
+        for respuesta in ("Listo, te lo recuerdo mañana a las 9", "Te lo recuerdo a las 3:10 de la tarde.",
+                          "Listo, quedó para el viernes a las 15:20."):
+            r = self.ejecutar("crear_recordatorio", {"texto": "x", "fecha": "2026-12-19T09:00"}, respuesta)
+            self.assertEqual(r, respuesta)
+
+    def test_sin_hora_queda_igual(self):
+        for respuesta in ("Listo, ya abrí Safari", "Esa es la mejor opción.", "Son muchas cosas."):
+            self.assertEqual(self.ejecutar("abrir_app", {"app": "Safari"}, respuesta), respuesta)
+        self.assertEqual(self.ejecutar("responder", {}, "Esa es la mejor opción."), "Esa es la mejor opción.")
 
 
 class PruebaWeb(unittest.TestCase):

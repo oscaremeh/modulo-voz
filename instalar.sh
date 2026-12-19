@@ -62,7 +62,7 @@ swiftc -O mac/ventanita.swift -o mac/bin/ventanita
 ok "Tecla para hablar y ventanita"
 
 echo
-python3 voz.py --revisar
+python3 voz.py --revisar --sin-permisos
 echo
 echo "Listo. Arráncalo con:  python3 voz.py"
 echo "La primera vez tu Mac te pide permiso de Micrófono y de Accesibilidad: dale que sí."
