@@ -1599,7 +1599,8 @@ final class PermissionsModel: ObservableObject {
         default: .notAsked
         }
         return InputReadiness.Permissions(screenRecording: CGPreflightScreenCaptureAccess(),
-                                          accessibility: AXIsProcessTrusted(), microphone: mic)
+                                          accessibility: AXIsProcessTrusted(), microphone: mic,
+                                          inputMonitoring: CGPreflightListenEventAccess())
     }
     /// Accessibility, Screen Recording and Microphone are all allowed (no prompt).
     static var allGranted: Bool {

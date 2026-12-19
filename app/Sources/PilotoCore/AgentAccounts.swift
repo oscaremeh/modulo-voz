@@ -42,7 +42,20 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     }
 
     /// An explicit path for this CLI (absolute; nothing else is tried).
-    public var explicitVariable: String? { self == .codex ? "PILOTO_CODEX_BIN" : nil }
+    public var explicitVariable: String? {
+        switch self {
+        case .codex: return "PILOTO_CODEX_BIN"
+        case .claude: return "PILOTO_CLAUDE_BIN"  // the brain reads the same name (providers/claude_cli.py)
+        case .antigravity: return nil
+        }
+    }
+
+    /// Folders only this CLI installs into, searched right after the usual
+    /// ones: Claude Code's older installer puts `claude` in ~/.claude/local.
+    /// Kept in step with `find_claude` in src/piloto/providers/claude_cli.py.
+    public func ownDirectories(home: String) -> [String] {
+        self == .claude ? ["\(home)/.claude/local"] : []
+    }
 
     /// What the card's button does.
     public var route: AgentRoute {
@@ -239,7 +252,7 @@ public enum AgentAccounts {
             return p.hasPrefix("/") && isTrusted(p) ? p : nil
         }
         var seen = Set<String>()
-        for dir in ChatGPTPlan.candidateDirectories(home: home, nvmBins: nvmBins)
+        for dir in ChatGPTPlan.candidateDirectories(home: home, nvmBins: nvmBins) + cli.ownDirectories(home: home)
             + ChatGPTPlan.pathDirectories(path, cwd: cwd)
         where dir.hasPrefix("/") && seen.insert(dir).inserted {
             let candidate = (dir as NSString).appendingPathComponent(cli.binary)

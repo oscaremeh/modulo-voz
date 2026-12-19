@@ -33,11 +33,13 @@ ACTIVATE_IGNORING_OTHER_APPS = 1 << 1
 # How long the target app has to become frontmost after it is activated.
 REFOCUS_TIMEOUT_S = 1.0
 REFOCUS_POLL_S = 0.05
-_PID = re.compile(r'"pid"\s*=\s*(\d+)')
+# Older macOS prints `"pid"=408`; macOS 27 prints `pid = 408` (and
+# `bundleID="com.apple.finder"`, and the name first: `"Finder" ASN:...`).
+_PID = re.compile(r'(?:"pid"|\bpid)\s*=\s*(\d+)')
 # A bundle id as `open -b` takes it; anything else (NULL, an option-like
 # string) is not passed on.
-_BUNDLE = re.compile(r'"CFBundleIdentifier"\s*=\s*"([A-Za-z0-9][A-Za-z0-9.\-]*)"')
-_NAME = re.compile(r'"LSDisplayName"\s*=\s*"(.*)"\s*$', re.M)
+_BUNDLE = re.compile(r'(?:"CFBundleIdentifier"|\bbundleID)\s*=\s*"([A-Za-z0-9][A-Za-z0-9.\-]*)"')
+_NAME = re.compile(r'"LSDisplayName"\s*=\s*"(.*)"\s*$|^\s*"(.*?)"\s+ASN:', re.M)
 
 
 class FrontApp(Protocol):
@@ -96,7 +98,8 @@ class MacFrontApp:
             return None
         if not m:
             return None
-        name = "".join(ch for ch in m.group(1) if ch.isprintable())[:60].strip()
+        raw = m.group(1) if m.group(1) is not None else m.group(2)
+        name = "".join(ch for ch in raw if ch.isprintable())[:60].strip()
         return name or None
 
     def open_app(self, pid: int) -> bool:

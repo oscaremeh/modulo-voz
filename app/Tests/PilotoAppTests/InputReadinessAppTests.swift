@@ -107,3 +107,20 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.checkReadiness(for: .typed) == nil)
     #expect(recorded().count == 1)
 }
+
+/// `piloto doctor` reports the app's Monitoreo de entrada from the status file.
+@MainActor @Test func theStatusFileCarriesInputMonitoring() throws {
+    let (s, recorded) = readinessState(.init(screenRecording: true, accessibility: true, microphone: .allowed,
+                                             inputMonitoring: false))
+    s.recordStatus()
+    let status = try #require(recorded().last)
+    #expect(status.inputMonitoring == false)
+    let json = try #require(String(data: JSONEncoder().encode(status), encoding: .utf8))
+    #expect(json.contains("\"input_monitoring\":false"))
+    // Not read: left out of the file, and doctor says it could not read it.
+    let unread = InputReadiness.Status(checkedAt: Date(), appPath: "/x", permissions:
+        .init(screenRecording: true, accessibility: true, microphone: .allowed), provider: "Demo",
+        modelKey: "not-needed", talkShortcutProblem: nil)
+    let unreadJSON = try #require(String(data: JSONEncoder().encode(unread), encoding: .utf8))
+    #expect(!unreadJSON.contains("input_monitoring"))
+}

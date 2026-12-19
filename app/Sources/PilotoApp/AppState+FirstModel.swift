@@ -7,7 +7,7 @@ import SwiftUI
 /// provider that works on this Mac (`ModelChoice.firstWorking`, picks from
 /// model_picks.json): a saved key whose best model passed every safety check
 /// (cheapest first), the ChatGPT plan, another saved key, a pulled Ollama
-/// vision model, else the Demo model. An existing install keeps its model.
+/// vision model, else the Demo model. Claude Code is only chosen by hand. An existing install keeps its model.
 /// The app's default and the brain's are the same spec
 /// (`ModelChoice.defaultSpec`). The disclosure always names the company of
 /// the provider picked here before anything is sent: `connect()` waits for

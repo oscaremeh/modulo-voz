@@ -1874,6 +1874,11 @@ class SafetyGate:
         # to (set_front); an input line while one is a blocked app is denied.
         self.front_apps: tuple[str, ...] = ()
         self._opened_since_front = False
+        # Spotlight (or another launcher) open, and what was typed in it:
+        # typing a blocked app's name there is denied like `open` of it.
+        self._launcher_open = False
+        self._launcher_text = ""
+        self._launcher_refused = False
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -2014,6 +2019,9 @@ class SafetyGate:
                 return Verdict("deny", why)
             self._opened_since_front = True
             return None
+        launcher = self.launcher_check(cmd, app, under, targets)
+        if launcher is not None:
+            return launcher
         if cmd.verb not in MUTATING:
             return None
         apps = [app] if self._opened_since_front else [app, *self.front_apps]
@@ -2026,6 +2034,53 @@ class SafetyGate:
             texts += [element_name(el), element_dialog(el)]
         why = blocked_apps.front_refusal(apps, [t for t in texts if isinstance(t, str)])
         return Verdict("deny", why) if why is not None else None
+
+    def launcher_check(
+        self, cmd: Command, app: str | None = None, under: str = "", targets: Sequence[dict] = ()
+    ) -> Verdict | None:
+        """Deny typing a blocked app's name (any language, or its start) in
+        Spotlight or another launcher, and Return after it: Spotlight opens
+        what `open` would refuse. The launcher counts as open after cmd+space
+        (option+space: Raycast, Alfred) until Escape, Return or a click, or
+        when the app or element the line lands on is one."""
+        keys = {k.lower() for k in cmd.args.get("keys", ()) or ()} if cmd.verb == "press" else set()
+        if keys in ({"cmd", "space"}, {"option", "space"}, {"alt", "space"}, {"f4"}):
+            self._launcher_open, self._launcher_text, self._launcher_refused = True, "", False
+            return None
+        names = [app, under]
+        for t in [*targets, command_element(cmd)]:
+            if isinstance(t, dict):
+                names += [*element_names(t), element_dialog(t), t.get("name"), t.get("app"), t.get("bundle")]
+        here = self._launcher_open or any(blocked_apps.is_launcher(n) for n in names if isinstance(n, str))
+        if not here:
+            return None
+        if cmd.verb in TEXT_VERBS:
+            self._launcher_open = True
+            self._launcher_text += cmd.args.get("text") or ""
+            why = blocked_apps.launcher_refusal(self._launcher_text) or blocked_apps.launcher_refusal(
+                cmd.args.get("text")
+            )
+            if why is not None:
+                self._launcher_refused = True
+                return Verdict("deny", why)
+            return None
+        if cmd.verb == "press":
+            if "return" in keys or "enter" in keys:
+                refused = self._launcher_refused or blocked_apps.names_blocked_app(self._launcher_text)
+                self._launcher_open, self._launcher_text, self._launcher_refused = False, "", False
+                if refused:
+                    return Verdict("deny", f"{blocked_apps.REASON} (Spotlight)")
+            elif "escape" in keys:
+                self._launcher_open, self._launcher_text, self._launcher_refused = False, "", False
+            elif keys == {"delete"}:
+                self._launcher_text = self._launcher_text[:-1]
+            elif "delete" in keys or keys == {"cmd", "a"}:
+                self._launcher_text = ""
+            return None
+        if cmd.verb in MUTATING:
+            # A click lands somewhere else and closes the launcher.
+            self._launcher_open, self._launcher_text, self._launcher_refused = False, "", False
+        return None
 
     def rule_check(self, cmd: Command, held: Iterable[str] = ()) -> Verdict | None:
         if cmd.verb in TEXT_VERBS:

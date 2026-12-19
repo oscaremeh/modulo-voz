@@ -44,6 +44,20 @@ private func freshState(suite: String = "com.oscaremeh.piloto.app.first-model-te
     #expect(s.providerPickedForMe, "still the app's pick, not the user's")
 }
 
+/// Claude Code is an option, never the default: without a key the launch
+/// pick stays on the Demo model (and the app asks for a key), even on a Mac
+/// with `claude` installed. Chosen by hand, it sticks.
+@MainActor @Test func claudeCodeIsNeverPickedForTheUser() {
+    let (s, store) = freshState()
+    var finished = false
+    s.pickFirstModel { finished = true }
+    let deadline = Date().addingTimeInterval(2)
+    while !finished, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    #expect(finished)
+    #expect(s.provider == "Demo")
+    #expect(store.string(forKey: "provider") != ModelChoice.claudeCodeProvider)
+}
+
 @MainActor @Test func aPulledOllamaVisionModelIsUsedWhenNothingElseWorks() {
     let (s, _) = freshState()
     s.listOllamaModels = { done in done(["llama3:8b", "qwen2.5vl:7b"]) }

@@ -13,7 +13,7 @@ Mantienes apretada la tecla **Option de la derecha**, dices lo que quieres («da
 3. **Mueve un cursor que tú ves** hasta el lugar correcto y hace clic, escribe o se desplaza por ti.
 4. **Te contesta en voz alta**, con una voz en español de tu Mac.
 
-Claude puede ser el de **Claude Code** que ya tienes instalado en tu Mac (no necesitas llave) o una llave tuya de Anthropic (`ANTHROPIC_API_KEY`).
+Por defecto usa una llave tuya de la API de Anthropic (`ANTHROPIC_API_KEY`); la app te la pide la primera vez. Si prefieres, en **Ajustes > Modelos** puedes elegir **Claude Code** (el que ya tienes en tu Mac): ahí usas tu propio plan de Claude y te toca revisar los términos de Anthropic.
 
 ## Instalar en 1 paso
 
@@ -35,7 +35,7 @@ cd modulo-piloto
 
 No pide la contraseña de tu Mac (no usa `sudo`). Lo único que escribe fuera de esta carpeta es Homebrew y un archivito con la ruta del cerebro en `~/Library/Application Support/Piloto/brain.json` (nunca llaves).
 
-Si no tienes Claude Code, instálalo desde https://claude.com/claude-code y entra con tu cuenta.
+Ten a la mano tu llave de la API de Anthropic (https://console.anthropic.com). Para la terminal, ponla en `ANTHROPIC_API_KEY`.
 
 ### Permisos que tienes que dar
 
@@ -80,18 +80,18 @@ Empieza en modo **solo mirar** (abajo) para ver qué haría antes de dejarlo act
 En la terminal, `--live` te pregunta antes de empezar si de verdad quieres que actúe. Por ejemplo:
 
 ```bash
-.venv/bin/piloto run --provider claude-cli --text "dale clic al botón Descargar"           # solo mirar
-.venv/bin/piloto run --provider claude-cli --live --text "dale clic al botón Descargar"    # actuar
+.venv/bin/piloto run --text "dale clic al botón Descargar"           # solo mirar
+.venv/bin/piloto run --live --text "dale clic al botón Descargar"    # actuar
 ```
 
-Con una llave de Anthropic en vez de Claude Code, usa `--provider anthropic:<modelo>`.
+Usa tu llave de Anthropic (`ANTHROPIC_API_KEY`). Si eliges Claude Code, agrega `--provider claude-cli`: usas tu propio plan, así que revisa los términos de Anthropic.
 
 ## Qué ve y a dónde va tu pantalla
 
 Dicho sin rodeos:
 
 - **Piloto toma fotos de tu pantalla** mientras trabaja, con la herramienta de captura de macOS (ScreenCaptureKit). Como máximo **4 fotos por segundo**.
-- **Esas fotos se mandan a Claude** (por Claude Code con tu cuenta, o a Anthropic con tu llave) para que decida dónde hacer clic. Ahí salen de tu Mac.
+- **Esas fotos se mandan a Claude** (a Anthropic con tu llave, o por Claude Code con tu cuenta si lo elegiste) para que decida dónde hacer clic. Ahí salen de tu Mac.
 - **Las fotos no se guardan en tu disco.** Viven solo en la memoria mientras se usan, como JPEG, y luego se tiran.
 - **Los campos de contraseña se tapan** antes de mandar la foto. Claude no ve lo que escribes ahí.
 - **Tu voz no sale de tu Mac.** Whisper la convierte en texto dentro de tu computadora; a Claude solo le llega el texto.
@@ -143,7 +143,7 @@ make doctor
 | No ve la pantalla o sale negra | Dale permiso de **Grabación de pantalla** y vuelve a abrir la app. |
 | No hace clic ni escribe | Dale permiso de **Accesibilidad**. |
 | No reacciona a la tecla Option | Dale permiso de **Monitoreo de entrada** y vuelve a abrir la app. |
-| Dice que no puede pensar | Instala Claude Code y entra con tu cuenta, o pon tu llave en `ANTHROPIC_API_KEY`. |
+| Dice que no puede pensar | Pon tu llave de Anthropic en la app (o en `ANTHROPIC_API_KEY` para la terminal). |
 | Me pide permisos otra vez después de recompilar | Normal con la firma simple. Usa `make app` en vez de `./instalar.sh` para que macOS recuerde los permisos. |
 | Algo se quedó a medias | Vuelve a correr `./instalar.sh`: es seguro repetirlo. |
 

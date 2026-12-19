@@ -48,7 +48,7 @@ def doctor(monkeypatch, capsys):
 def test_ping_uses_configured_model_even_with_alias(doctor, provider):
     calls, output = doctor("--ping", provider=provider)
     assert calls == ["selected"]
-    assert "All good" in output
+    assert "Todo bien" in output
 
 
 @pytest.mark.parametrize("parts", [[], [{"text": "  "}], [{"thought": True, "text": "internal"}]])
@@ -56,15 +56,15 @@ def test_empty_or_thought_only_reply_is_not_a_success(doctor, parts):
     _, output = doctor("--ping", parts=parts)
     # The adapter may raise its own empty-reply error instead (Gemini does when
     # nothing came back); either way the ping must fail and reach the summary.
-    assert "  gemini:selected" in output and "FAIL" in output
-    assert "To fix" in output and "All good" not in output
+    assert "  gemini:selected" in output and "FALLA" in output
+    assert "Por arreglar" in output and "Todo bien" not in output
 
 
 def test_explicit_pings_replace_defaults_and_failures_reach_summary(doctor):
     calls, output = doctor("--ping", "--ping-spec", "gemini:first", "--ping-spec", "google:second", fail=True)
     assert calls == ["first", "second"]
     assert "model unavailable" in output
-    assert "To fix" in output and "All good" not in output
+    assert "Por arreglar" in output and "Todo bien" not in output
 
 
 def test_plain_doctor_does_not_ping(doctor):

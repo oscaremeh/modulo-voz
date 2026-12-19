@@ -78,23 +78,24 @@ def test_doctor_explains_missing_permissions_and_keys(monkeypatch):
     fixes = doctor_fixes(perms, set(), set(), Config(), host_app="Terminal")
     text = "\n".join(fixes)
     assert len(fixes) == 3
-    assert "Screen Recording is off" in text and "turn on Terminal" in text
+    assert "A Terminal le falta Grabación de pantalla" in text and "activa Terminal" in text
+    assert "Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla y audio del sistema" in text
     assert "Privacy_ScreenCapture" in text
-    assert "Microphone is blocked for Terminal" in text
-    assert "No model is reachable" in text and "fake:demo" in text
+    assert "El Micrófono está bloqueado para Terminal" in text
+    assert "No hay ningún modelo disponible" in text and "fake:demo" in text
     assert not any("MISSING" in f for f in fixes)
-    assert "offline 'local' checker" in doctor_notes(Config())[0]
-    assert "set OPENAI_API_KEY" in doctor_notes(Config())[0]
+    assert "usa el revisor 'local'" in doctor_notes(Config())[0]
+    assert "pon OPENAI_API_KEY" in doctor_notes(Config())[0]
     # A Gemini Decision checker names the key it reads.
     note = doctor_notes(Config(decider="gemini-decision"))[0]
-    assert "gemini-decision has no key" in note and "set GEMINI_API_KEY" in note and "OPENAI" not in note
+    assert "gemini-decision no tiene clave" in note and "pon GEMINI_API_KEY" in note and "OPENAI" not in note
 
 
 def test_doctor_points_to_a_model_you_have_a_key_for(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     fixes = doctor_fixes(ALL_OK, {"gemini"}, set(), Config(provider="anthropic:claude-haiku-5-5"))
-    assert any("needs ANTHROPIC_API_KEY" in f and "--provider gemini:" in f for f in fixes)
+    assert any("necesita ANTHROPIC_API_KEY" in f and "--provider gemini:" in f for f in fixes)
 
 
 def test_doctor_local_server_counts_as_a_model(monkeypatch):
@@ -132,7 +133,7 @@ def test_openai_responses_key(monkeypatch, env):
         assert f"${env}" in report and f"uses {env}" in notes
     else:
         assert cfg.decider == "local"
-        assert "NOT set" in report and "needs OPENAI_API_KEY" in notes
+        assert "NO está puesta" in report and "needs OPENAI_API_KEY" in notes
 
 
 def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
@@ -210,20 +211,20 @@ def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
     assert keychain_call[keychain_call.index("-s") + 1] == "com.oscaremeh.piloto.test"
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
     assert lines[0] == (
-        "Selected model: openrouter:x/y. FAIL: its key OPENROUTER_API_KEY is NOT set in this terminal, "
-        "so every request to a brain started here fails."
+        "Modelo elegido: openrouter:x/y. FALLA: su clave OPENROUTER_API_KEY NO está puesta en esta Terminal, "
+        "así que todo pedido a un cerebro iniciado aquí falla."
     )
-    assert "saved in the Keychain" in lines[1] and "only to the brain the app starts" in lines[1]
+    assert "guardada en el Llavero" in lines[1] and "solo va al cerebro que inicia la app" in lines[1]
 
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app_selection(_Run("OpenRouter", False)))
-    assert "available here (from $OPENROUTER_API_KEY)" in lines[0]
-    assert "no OPENROUTER_API_KEY is saved in the app" in lines[1]
+    assert "disponible aquí (de $OPENROUTER_API_KEY)" in lines[0]
+    assert "todavía no tiene guardada OPENROUTER_API_KEY" in lines[1]
     assert not any("sk-or" in line for line in lines)
 
     assert selected_key_report(Config(provider="fake:demo"), *app_selection(_Run("Demo", True))) == [
-        "Selected model: fake:demo (needs no key)",
-        "Piloto.app uses Demo, which needs no key.",
+        "Modelo elegido: fake:demo (no necesita clave)",
+        "Piloto.app usa Demo, que no necesita clave.",
     ]
     assert app_selection(_Run(None, True)) == (None, None)  # app never opened
 

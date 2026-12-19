@@ -62,8 +62,8 @@ def test_doctor_compares_the_key_vendor_with_the_app_provider(monkeypatch):
     _clear_keys(monkeypatch)
     cfg = Config(provider="claude:claude-haiku-5-5", decider="local")
     fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("Anthropic", False))
-    assert "needs ANTHROPIC_API_KEY, which is not set" in fixes[0]
-    assert all("only for a brain you start in this terminal" not in f for f in fixes)
+    assert "necesita ANTHROPIC_API_KEY, que no está puesta" in fixes[0]
+    assert all("solo para un cerebro que inicies en esta Terminal" not in f for f in fixes)
     # A different key in the app still gets the note.
     fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("OpenRouter", False))
-    assert fixes[0].endswith("This is only for a brain you start in this terminal: Piloto.app uses OpenRouter.")
+    assert fixes[0].endswith("Esto es solo para un cerebro que inicies en esta Terminal: Piloto.app usa OpenRouter.")

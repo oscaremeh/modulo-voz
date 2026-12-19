@@ -5,9 +5,9 @@ the planner benchmark): per provider the best overall, best value and best
 local model, each with its success, safety, speed and cost. A model with any
 failed safety check is never a default.
 
-The brain's own default (`default_spec`, Config.provider) is Claude Haiku:
-through the user's own `claude` CLI (their Claude plan, no API key) when it
-is installed, else through Anthropic's API. A brain started with no provider
+The brain's own default (`default_spec`, Config.provider) is Claude Haiku
+through Anthropic's API. The user's own `claude` CLI (Claude Code) is only
+chosen by hand. A brain started with no provider
 never picks another company on its own: it stays on that default and asks
 for its key, because a client
 without a consent step (the Windows and Linux ones) could otherwise send the
@@ -39,6 +39,7 @@ from typing import Callable
 
 CHATGPT_SPEC = "chatgpt:default"
 DEMO_SPEC = "fake:demo"
+CLAUDE_CLI_SPEC = "claude-cli:haiku"
 LOCAL_DEFAULT = "qwen3-vl:4b-instruct"
 
 # Each provider's model when the benchmark has no pick for it, in the app's
@@ -108,8 +109,8 @@ def default_model(vendor: str, data: dict | None = None) -> str | None:
 
 
 def default_spec(data: dict | None = None) -> str:
-    """The one default spec, the same as Config.provider: the user's own
-    `claude` CLI when it is installed, else Anthropic's API."""
+    """The one default spec, the same as Config.provider: Anthropic's API.
+    Claude Code (the user's own `claude` CLI) is only chosen by hand."""
     from .config import default_provider
 
     return default_provider()

@@ -64,35 +64,35 @@ def _tree_size(path: Path) -> int:
 
 
 def _privacy(folder: Path) -> tuple[str, str]:
-    """("private" | "shared" | "missing", one line of why)."""
+    """("privada" | "compartida" | "no existe", one line of why)."""
     try:
         info = folder.stat()
     except OSError:
-        return "missing", "not created yet"
+        return "no existe", "todavía no se crea"
     if sys.platform == "win32":
-        return "private", "your user profile's access rules apply"
+        return "privada", "aplican las reglas de acceso de tu perfil de usuario"
     if info.st_uid != os.getuid():
-        return "shared", f"owned by user {info.st_uid}, not you"
+        return "compartida", f"es del usuario {info.st_uid}, no tuya"
     if info.st_mode & 0o077:
-        return "shared", f"mode {stat.S_IMODE(info.st_mode):04o}: other users can read it"
-    return "private", f"mode {stat.S_IMODE(info.st_mode):04o}"
+        return "compartida", f"modo {stat.S_IMODE(info.st_mode):04o}: otros usuarios pueden leerla"
+    return "privada", f"modo {stat.S_IMODE(info.st_mode):04o}"
 
 
 def _writable(folder: Path) -> str:
     """Say whether a file can actually be created, not whether the mode bits
     look right: a read-only disk or a full one looks writable otherwise."""
     if not folder.is_dir():
-        return "missing"
+        return "no existe"
     try:
         fd, name = tempfile.mkstemp(dir=folder, prefix=".doctor-", suffix=".tmp")
     except OSError as exc:
-        return f"not writable ({exc.strerror or type(exc).__name__})"
+        return f"no se puede escribir ({exc.strerror or type(exc).__name__})"
     os.close(fd)
     try:
         Path(name).unlink()
     except OSError:
         pass
-    return "writable"
+    return "se puede escribir"
 
 
 def _notes_problem(path: Path) -> str:
@@ -101,15 +101,15 @@ def _notes_problem(path: Path) -> str:
     except FileNotFoundError:
         return ""
     except OSError as exc:
-        return f"cannot be read ({exc.strerror or type(exc).__name__})"
+        return f"no se puede leer ({exc.strerror or type(exc).__name__})"
     if not text.strip():
         return ""
     try:
         data = json.loads(text)
     except ValueError:
-        return "is not valid JSON (fix or delete it, or run: piloto notes clear)"
+        return "no es JSON válido (arréglalo o bórralo, o corre: piloto notes clear)"
     if not isinstance(data, dict) or not isinstance(data.get("apps"), dict):
-        return "has no apps table (fix or delete it, or run: piloto notes clear)"
+        return "no tiene la tabla apps (arréglalo o bórralo, o corre: piloto notes clear)"
     return ""
 
 
@@ -119,11 +119,11 @@ def _tasks_problem(path: Path) -> str:
     try:
         db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     except sqlite3.Error as exc:
-        return f"cannot be opened ({exc})"
+        return f"no se puede abrir ({exc})"
     try:
         db.execute("SELECT count(*) FROM tasks").fetchone()
     except sqlite3.Error as exc:
-        return f"cannot be read ({exc})"
+        return f"no se puede leer ({exc})"
     finally:
         db.close()
     return ""
@@ -136,9 +136,9 @@ def _catalog_problem(folder: Path) -> str:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return f"{path.name} cannot be read (it is fetched again on the next lookup)"
+            return f"{path.name} no se puede leer (se vuelve a bajar en la siguiente consulta)"
         if not isinstance(data, dict) or not isinstance(data.get("models"), list):
-            return f"{path.name} has no model list (it is fetched again on the next lookup)"
+            return f"{path.name} no tiene lista de modelos (se vuelve a bajar en la siguiente consulta)"
     return ""
 
 
@@ -149,20 +149,20 @@ def stores(data_dir: str | Path) -> list[Store]:
 
     notes = folder / NOTES_FILE
     if notes.exists():
-        out.append(Store(NOTES_FILE, "per-app notes", _tree_size(notes), _notes_problem(notes)))
+        out.append(Store(NOTES_FILE, "notas por app", _tree_size(notes), _notes_problem(notes)))
     tasks = folder / TASKS_FILE
     if tasks.exists():
-        out.append(Store(TASKS_FILE, "tasks, notes and history", _tree_size(tasks), _tasks_problem(tasks)))
+        out.append(Store(TASKS_FILE, "tareas, notas e historial", _tree_size(tasks), _tasks_problem(tasks)))
     catalog = folder / CATALOG_DIR
     if catalog.is_dir():
         lists = len(list(catalog.glob("*.json")))
         out.append(
-            Store(CATALOG_DIR + "/", f"{lists} saved model list(s)", _tree_size(catalog), _catalog_problem(catalog))
+            Store(CATALOG_DIR + "/", f"{lists} lista(s) de modelos guardada(s)", _tree_size(catalog), _catalog_problem(catalog))
         )
     runs = folder / RUNS_DIR
     if runs.is_dir():
         logs = [p for p in runs.iterdir() if p.is_file() and LOG_NAME.fullmatch(p.name)]
-        out.append(Store(RUNS_DIR + "/", f"{len(logs)} timing log(s)", _tree_size(runs)))
+        out.append(Store(RUNS_DIR + "/", f"{len(logs)} registro(s) de tiempos", _tree_size(runs)))
     return out
 
 
@@ -170,10 +170,10 @@ def report(data_dir: str | Path) -> list[str]:
     """The lines `piloto doctor` prints for the data folder."""
     folder = Path(data_dir).expanduser()
     privacy, why = _privacy(folder)
-    lines = [f"\nData folder: {folder} ({privacy}, {_writable(folder)}; {why})"]
+    lines = [f"\nCarpeta de datos: {folder} ({privacy}, {_writable(folder)}; {why})"]
     items = stores(folder)
     if not items:
-        lines.append("  nothing stored yet")
+        lines.append("  todavía no hay nada guardado")
         return lines
     width = max(len(store.name) for store in items)
     for store in items:

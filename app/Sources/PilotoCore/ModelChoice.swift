@@ -64,6 +64,23 @@ public enum ModelChoice {
     public static var defaultModel: String { preselectedModel(provider: defaultProvider) }
     public static var defaultSpec: String { BrainLaunch.spec(provider: defaultProvider, model: defaultModel) }
 
+    /// Claude through the user's own `claude` CLI (Claude Code, signed in):
+    /// no API key. The brain runs it as `claude-cli:haiku` (providers/claude_cli.py).
+    public static let claudeCodeProvider = "Claude Code"
+
+    /// Whether a trusted `claude` is on this Mac. Looks only (nothing runs),
+    /// so it is cheap enough for the first pick. An app opened from Finder
+    /// has a short PATH: the usual install folders (~/.local/bin,
+    /// /opt/homebrew/bin, /usr/local/bin, ~/.claude/local, ...) are searched
+    /// first, as the brain's `find_claude` does. PILOTO_CLAUDE_BIN, when set,
+    /// is the only path tried.
+    public static func claudeCLIInstalled(env: [String: String] = ProcessInfo.processInfo.environment,
+                                          home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+                                          isTrusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) }) -> Bool {
+        AgentAccounts.find(.claude, path: env["PATH"], home: home, explicit: env["PILOTO_CLAUDE_BIN"],
+                           isTrusted: isTrusted) != nil
+    }
+
     /// The model a provider starts on when the user connects it: its
     /// benchmark best overall when that passed every safety check, else the
     /// provider's usual default.
@@ -98,10 +115,13 @@ public enum ModelChoice {
     ///    never makes Gemini 3.1 Flash Lite the default).
     /// 4. Local (Ollama), when a vision model is already pulled.
     /// 5. The Demo model: no key, no network, dry run only.
+    /// Claude Code (the user's own `claude` CLI) is never picked here: it is
+    /// an option the user chooses in Settings, with their own plan.
     /// The disclosure names the chosen provider's company before anything is
     /// sent (AppState.connect waits for that consent).
     public static func firstWorking(keySaved: (String) -> Bool, chatgpt: ChatGPTPlan.SignIn,
-                                    ollamaModels: [String], picks: ModelPicks = .shared) -> (provider: String, model: String) {
+                                    ollamaModels: [String],
+                                    picks: ModelPicks = .shared) -> (provider: String, model: String) {
         let keyed = keyedProviders
         let measured = picks.measuredSafeOrder(vendors: keyed.map(\.vendor))
         for vendor in measured {

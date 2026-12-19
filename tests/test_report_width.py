@@ -70,19 +70,19 @@ def test_no_line_runs_past_the_terminal(doctor, columns):
 def test_a_long_line_keeps_every_word_when_it_wraps(doctor):
     narrow = " ".join(doctor(40))
     assert "piloto serve" in narrow  # the tail of the brain line survives the wrap
-    assert "not running" in narrow
+    assert "no está corriendo" in narrow
 
 
 def test_a_wide_terminal_prints_the_line_whole(doctor):
     lines = doctor(200)
-    brain = [line for line in lines if line.startswith("Brain on 127.0.0.1:8765:")]
+    brain = [line for line in lines if line.startswith("Cerebro de Piloto:")]
     assert len(brain) == 1
     assert "piloto serve" in brain[0]
 
 
 def test_the_fix_list_keeps_its_numbers_on_a_narrow_terminal(doctor):
     lines = doctor(40)
-    start = next(i for i, line in enumerate(lines) if line.startswith("To fix ("))
+    start = next(i for i, line in enumerate(lines) if line.startswith("Por arreglar ("))
     items = [line for line in lines[start + 1 :] if line.strip()]
     assert items, lines[start:]
     numbered = [line for line in items if re.match(r"^  \d+\. ", line)]
@@ -96,4 +96,4 @@ def test_a_very_narrow_terminal_stops_at_the_floor_instead_of_crashing(doctor):
     lines = doctor(5)
     assert lines
     # the floor keeps the report at the width of its own columns, not at 141
-    assert all(fits(line, 32) for line in lines)
+    assert all(fits(line, 32) for line in lines), [l for l in lines if not fits(l, 32)]

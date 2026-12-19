@@ -102,6 +102,21 @@ class TaskStore:
         self.log("task_done", "", task_id)
         return self.get(task_id)
 
+    def expire_unfinished(self, reason: str = "task_expired") -> list[Task]:
+        """Close every task that is not done (left over from an earlier run).
+        A new run never picks up an old order by itself: what was queued or
+        active before stays in the history, marked done, and is never sent to
+        the model again. Returns the tasks it closed."""
+        stale = [t for t in self.list() if t.status != "done"]
+        if not stale:
+            return []
+        now = time.time()
+        with self.db:
+            self.db.execute("UPDATE tasks SET status='done', updated=? WHERE status!='done'", (now,))
+        for t in stale:
+            self.log(reason, t.title, t.id)
+        return stale
+
     def get(self, task_id: int) -> Task | None:
         r = self.db.execute("SELECT id, title, status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._row(r) if r else None

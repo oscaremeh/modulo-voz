@@ -54,6 +54,39 @@ import Testing
         #expect(pick(keys(), .unchecked) == "fake:demo")
     }
 
+    /// Claude Code (the user's own `claude` CLI) is an option in Settings,
+    /// never the default: without a key the pick is still the Demo model.
+    @Test func claudeCodeIsAnOptionNeverTheDefault() {
+        #expect(pick(keys()) == "fake:demo")
+        #expect(pick(keys(), .unchecked, ["qwen3-vl:4b-instruct"]) == "ollama:qwen3-vl:4b-instruct")
+        #expect(BrainLaunch.providers.contains { $0.name == ModelChoice.claudeCodeProvider }, "offered in Settings")
+        let p = BrainLaunch.provider(named: ModelChoice.claudeCodeProvider)
+        #expect(p.name == "Claude Code" && p.vendor == "claude-cli" && p.keyAccount == nil && !p.scripted)
+        #expect(!ModelChoice.needsRealModel(provider: p.name, keySaved: { _ in false }), "needs no key")
+        #expect(ModelChoice.offer(provider: p.name, chatgpt: .missing, keySaved: { _ in false }) == nil)
+        #expect(BrainLaunch.effectiveMode(requested: .drive, provider: p.name, driveConsent: true) == .drive,
+                "it acts: never forced into a dry run like the Demo")
+        #expect(Disclosure.company(vendor: "claude-cli") == "Anthropic", "the disclosure names who gets the screen")
+    }
+
+    /// An app opened from Finder has PATH=/usr/bin:/bin:/usr/sbin:/sbin, so
+    /// `claude` is found in its usual install folders, not through PATH.
+    @Test func claudeIsFoundWithFindersShortPath() {
+        let finderEnv = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        for dir in ["/h/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/h/.claude/local"] {
+            #expect(ModelChoice.claudeCLIInstalled(env: finderEnv, home: "/h", isTrusted: { $0 == dir + "/claude" }),
+                    "found in \(dir)")
+        }
+        #expect(!ModelChoice.claudeCLIInstalled(env: finderEnv, home: "/h", isTrusted: { _ in false }))
+        #expect(ModelChoice.claudeCLIInstalled(env: ["PILOTO_CLAUDE_BIN": "/x/claude"], home: "/h",
+                                               isTrusted: { $0 == "/x/claude" }))
+        #expect(!ModelChoice.claudeCLIInstalled(env: ["PILOTO_CLAUDE_BIN": "/x/claude"], home: "/h",
+                                                isTrusted: { $0 == "/h/.local/bin/claude" }),
+                "an explicit path is the only one tried")
+        #expect(!ModelChoice.claudeCLIInstalled(env: ["PILOTO_CLAUDE_BIN": "claude"], home: "/h", isTrusted: { _ in true }),
+                "a relative explicit path is refused")
+    }
+
     @Test func withoutAPicksFileTheStaticDefaultsHold() {
         let p = ModelChoice.firstWorking(keySaved: keys("OPENROUTER_API_KEY"), chatgpt: .signedOut, ollamaModels: [],
                                          picks: .empty)
@@ -102,5 +135,6 @@ import Testing
         #expect(ModelChoice.mayImprove(provider: "Anthropic", picks: picks))
         #expect(ModelChoice.mayImprove(provider: "Local", picks: picks))
         #expect(ModelChoice.mayImprove(provider: "Demo", picks: picks))
+        #expect(ModelChoice.mayImprove(provider: ModelChoice.claudeCodeProvider, picks: picks), "a ChatGPT sign-in may still win")
     }
 }

@@ -72,14 +72,15 @@ def test_a_job_that_runs_during_startup_does_not_duplicate_the_request(monkeypat
         assert [(t.title, t.status) for t in store.list()] == [("my job", "done"), ("parallel job", "done")]
 
 
-def test_an_unfinished_task_can_be_explicitly_reactivated(monkeypatch, tmp_path):
+def test_an_unfinished_task_expires_on_the_next_run(monkeypatch, tmp_path):
+    """An order left unfinished is never offered to a later run (it could be yesterday's)."""
     run_request(monkeypatch, tmp_path, "unfinished", 'note "old note"\n', max_turns=1)
-    prompts = run_request(monkeypatch, tmp_path, "new job", ["task activate 1\n", 'note "follow up"\ndone "ok"\n'])
-    assert "[queued] unfinished" in prompts[0] and "old note" not in prompts[0]
-    assert "[active] unfinished" in prompts[1] and "old note" in prompts[1]
+    prompts = run_request(monkeypatch, tmp_path, "new job", 'done "ok"\n')
+    assert "unfinished" not in prompts[0] and "old note" not in prompts[0]
     with closing(TaskStore(tmp_path / "tasks.sqlite")) as store:
-        assert store.active().id == 1 and store.get(2).status == "done"
-        assert store.notes(1) == ["old note", "follow up"]
+        assert store.get(1).status == "done" and store.get(2).status == "done"
+        rows = store.db.execute("SELECT task_id FROM history WHERE kind='task_expired'").fetchall()
+        assert rows == [(1,)]
 
 
 def test_explicit_task_done_does_not_load_all_notes_or_log_completion_twice(monkeypatch, tmp_path):

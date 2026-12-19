@@ -188,16 +188,11 @@ ANTHROPIC_SPEC = "anthropic:claude-haiku-5-5"
 
 
 def default_provider() -> str:
-    """The planner when none is chosen: the user's own `claude` CLI (their
-    Claude plan, no API key) when it is installed, else Anthropic's API
-    (ANTHROPIC_API_KEY)."""
-    try:
-        from .providers.claude_cli import find_claude
-
-        found = find_claude()
-    except Exception:
-        found = None
-    return CLAUDE_CLI_SPEC if found else ANTHROPIC_SPEC
+    """The planner when none is chosen: Anthropic's API (ANTHROPIC_API_KEY).
+    The user's own `claude` CLI (`claude-cli:haiku`, their own Claude plan)
+    is an option chosen by hand (--provider or `provider` in the config
+    file), never the default."""
+    return ANTHROPIC_SPEC
 
 
 @dataclass

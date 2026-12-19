@@ -557,9 +557,9 @@ def test_remote_cleartext_needs_an_explicit_opt_in(monkeypatch, empty_config):
 
 def test_doctor_pointer_check():
     line, fix = pointer_check(Config())
-    assert line.startswith("off") and fix is None
+    assert line.startswith("apagado") and fix is None
     line, fix = pointer_check(Config(pointer="dexter"))
-    assert "MISCONFIGURED" in line and "PILOTO_DEXTER_URL" in fix
+    assert "MAL CONFIGURADO" in line and "PILOTO_DEXTER_URL" in fix
 
     async def up(url, key):
         return "model dexter-1-0.8b, 30 Hz, handshake 4 ms"
@@ -570,11 +570,11 @@ def test_doctor_pointer_check():
     line, fix = pointer_check(Config(pointer="dexter:ws://127.0.0.1:8770/ws"), probe=up)
     assert "ok, model dexter-1-0.8b" in line and fix is None
     line, fix = pointer_check(Config(pointer="dexter:ws://10.1.2.3:8765/ws"), probe=up)
-    assert "MISCONFIGURED" in line and "unencrypted" in fix
+    assert "MAL CONFIGURADO" in line and "unencrypted" in fix
     line, fix = pointer_check(Config(pointer="dexter:ws://10.1.2.3:8765/ws", dexter_allow_cleartext=True), probe=up)
-    assert "WARNING" in line and "unencrypted" in line and fix is None
+    assert "AVISO" in line and "sin cifrar" in line and fix is None
     line, fix = pointer_check(Config(pointer="dexter:ws://127.0.0.1:8770/ws"), probe=down)
-    assert "NOT REACHABLE" in line and "dexter-server" in fix
+    assert "NO RESPONDE" in line and "dexter-server" in fix
 
 
 def test_probe_handshake_sends_no_frames():

@@ -372,7 +372,7 @@ def test_cloud_speech_names_openai_and_sends_the_audio_once(offline, monkeypatch
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-0000000000000000")
     cfg = Config(provider="fake:scripted", decider="local", stt="openai:gpt-4o-mini-transcribe", stt_language="en")
     line, _ = voice_check(cfg)
-    assert "sent to https://api.openai.com/v1" in line and posts == []
+    assert "se manda a https://api.openai.com/v1" in line and posts == []
 
     async def body(c, created, planner):
         assert created["voice_local"] is False

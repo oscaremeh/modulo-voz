@@ -7,6 +7,7 @@ import asyncio
 import errno
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -245,20 +246,20 @@ def _perm_checks_macos() -> list[tuple[str, str, str]]:
     try:
         import Quartz as Q
 
-        rows.append(("Screen Recording", "ok" if Q.CGPreflightScreenCaptureAccess() else "MISSING", "capture"))
+        rows.append(("Screen Recording", "ok" if Q.CGPreflightScreenCaptureAccess() else "MISSING", "ver la pantalla"))
         rows.append(
             (
                 "Input Monitoring",
                 "ok" if Q.CGPreflightListenEventAccess() else "MISSING",
-                "user-input interrupt, Esc x2",
+                "detenerse si tocas el mouse o el teclado, Esc dos veces",
             )
         )
-        rows.append(("Post events", "ok" if Q.CGPreflightPostEventAccess() else "MISSING", "--live injection"))
+        rows.append(("Post events", "ok" if Q.CGPreflightPostEventAccess() else "MISSING", "clics y teclas con --live"))
     except Exception as exc:
         rows.append(("Quartz", f"ERROR {exc}", ""))
     from .act.ax import is_trusted
 
-    rows.append(("Accessibility", "ok" if is_trusted() else "MISSING", "AX inspect, --live injection"))
+    rows.append(("Accessibility", "ok" if is_trusted() else "MISSING", "leer otras apps, clics y teclas con --live"))
     try:
         import AVFoundation as AV
 
@@ -268,6 +269,24 @@ def _perm_checks_macos() -> list[tuple[str, str, str]]:
     except Exception as exc:
         rows.append(("Microphone", f"unknown ({type(exc).__name__})", "--voice"))
     return rows
+
+
+# How doctor prints the terminal's rows: (internal name, status) stay in
+# English for the code and tests; the person reads these.
+PERM_NAMES_ES = {
+    "Screen Recording": "Grabación de pantalla",
+    "Input Monitoring": "Monitoreo de entrada",
+    "Post events": "Enviar clics y teclas",
+    "Accessibility": "Accesibilidad",
+    "Microphone": "Micrófono",
+}
+PERM_STATUS_ES = {"MISSING": "FALTA", "DENIED": "NEGADO", "not asked yet": "sin pedir aún", "restricted": "restringido"}
+
+
+def _perm_status_es(status: str) -> str:
+    if status.startswith("unknown"):
+        return "no se sabe" + status[len("unknown") :]
+    return PERM_STATUS_ES.get(status, status)
 
 
 def _perm_checks() -> list[tuple[str, str, str]]:
@@ -303,10 +322,10 @@ async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
             text += chunk
         total = (time.perf_counter() - t0) * 1000
         if not text.strip():
-            return False, "FAIL no text returned within the 20-token ping limit"
-        return True, f"ok  first token {first or 0:.0f} ms, total {total:.0f} ms, reply {text.strip()[:20]!r}"
+            return False, "FALLA: no devolvió texto dentro del límite de 20 tokens"
+        return True, f"ok  primer token {first or 0:.0f} ms, total {total:.0f} ms, respuesta {text.strip()[:20]!r}"
     except Exception as exc:
-        return False, f"FAIL {type(exc).__name__}: {str(exc)[:160]}"
+        return False, f"FALLA {type(exc).__name__}: {str(exc)[:160]}"
 
 
 def _is_loopback(url: str) -> bool:
@@ -328,15 +347,15 @@ def _local_server_status(r, url: str) -> str:
     try:
         payload = r.json()
     except Exception:
-        return f"unexpected response ({url})"
+        return f"respuesta inesperada ({url})"
     if not isinstance(payload, dict) or "data" not in payload:
-        return f"unexpected response ({url})"
+        return f"respuesta inesperada ({url})"
     data = payload["data"]
     if data is None:
-        return f"reachable at {url} (0 models)"
+        return f"responde en {url} (0 modelos)"
     if not isinstance(data, list):
-        return f"unexpected response ({url})"
-    return f"reachable at {url} ({len(data)} models)"
+        return f"respuesta inesperada ({url})"
+    return f"responde en {url} ({len(data)} modelos)"
 
 
 async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
@@ -352,7 +371,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
-                out.append((vendor, f"misconfigured: {exc}"))
+                out.append((vendor, f"mal configurado: {exc}"))
                 continue
             c = local_c if _is_loopback(url) else remote_c
             # A gateway that asks for a key: the vendor's own key,
@@ -363,20 +382,20 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
                 r = await c.get(f"{url}/models", headers=headers)
                 out.append((vendor, _local_server_status(r, url)))
             except Exception:
-                out.append((vendor, f"not running ({url})"))
+                out.append((vendor, f"no está corriendo ({url})"))
     return out
 
 
 LOCAL_SERVERS = {
     "ollama": ("Ollama", "ollama serve"),
-    "lmstudio": ("LM Studio", "start the server in LM Studio"),
+    "lmstudio": ("LM Studio", "prende el servidor en LM Studio"),
     "vllm": ("vLLM", "vllm serve <model>"),
 }
 
 
 def _local_up(local: list[tuple[str, str]]) -> set[str]:
     """Local servers that answered with at least one model: a server with none cannot run a turn."""
-    return {v for v, s in local if s.startswith("reachable") and not s.endswith("(0 models)")}
+    return {v for v, s in local if s.startswith("responde") and not s.endswith("(0 modelos)")}
 
 
 KEY_ENV_FOR = {
@@ -401,6 +420,7 @@ APP_PROVIDERS = {
     "vercel": "vercel",
     "vercel ai gateway": "vercel",
     "local": "ollama",
+    "claude code": "claude-cli",  # the user's own `claude` CLI: no key
     "demo": "fake",
 }
 # Set by Piloto.app on the brain it starts: the key env var names it supplied
@@ -443,48 +463,56 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
     lines = []
     key_vendor = _key_vendor(cfg.provider)
     if key_vendor is None:
-        lines.append(f"Selected model: {cfg.provider} (needs no key)")
+        lines.append(f"Modelo elegido: {cfg.provider} (no necesita clave)")
     else:
-        env = " or ".join(cfg.key_envs.get(key_vendor, [])) or f"a {key_vendor} key"
+        env = " o ".join(cfg.key_envs.get(key_vendor, [])) or f"una clave de {key_vendor}"
         src = cfg.api_key_source(key_vendor)
         lines.append(
-            f"Selected model: {cfg.provider}. Its key {env} is available here (from ${src})."
+            f"Modelo elegido: {cfg.provider}. Su clave {env} está disponible aquí (de ${src})."
             if src
-            else f"Selected model: {cfg.provider}. FAIL: its key {env} is NOT set in this terminal, so every "
-            "request to a brain started here fails."
+            else f"Modelo elegido: {cfg.provider}. FALLA: su clave {env} NO está puesta en esta Terminal, así "
+            "que todo pedido a un cerebro iniciado aquí falla."
         )
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
         if account is None:
-            lines.append(f"Piloto.app uses {app_provider}, which needs no key.")
+            lines.append(f"Piloto.app usa {app_provider}, que no necesita clave.")
         elif app_key_saved:
             lines.append(
-                f"Piloto.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
-                "only to the brain the app starts. A brain you start here reads this terminal instead."
+                f"Piloto.app usa {app_provider}. Su clave {account} está guardada en el Llavero y solo va al "
+                "cerebro que inicia la app. Un cerebro que inicies aquí lee la de esta Terminal."
             )
         elif app_key_saved is False:
             lines.append(
-                f"FAIL: Piloto.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in Piloto > Settings > Models."
+                f"FALLA: Piloto.app usa {app_provider}, pero todavía no tiene guardada {account}, así que todo "
+                "pedido en la app falla. Pégala en Piloto > Ajustes > Modelos."
             )
         else:
-            lines.append(f"Piloto.app uses {app_provider}; could not check the Keychain for {account}.")
+            lines.append(f"Piloto.app usa {app_provider}; no pude revisar en el Llavero si está {account}.")
     return lines
 
 
 PERM_PANES = {
     "Screen Recording": (
         "Privacy_ScreenCapture",
-        "Screen & System Audio Recording",
-        "Piloto cannot see the screen, so the model gets no frames.",
+        app_status.SCREEN_PANE,
+        "Piloto no puede ver la pantalla, así que el modelo no recibe imágenes.",
     ),
-    "Accessibility": ("Privacy_Accessibility", "Accessibility", "Piloto cannot press buttons or type in live mode."),
+    "Accessibility": (
+        "Privacy_Accessibility",
+        app_status.ACCESSIBILITY_PANE,
+        "Piloto no puede apretar botones ni escribir en modo en vivo.",
+    ),
     "Input Monitoring": (
         "Privacy_ListenEvent",
-        "Input Monitoring",
-        "Esc twice (the stop key) and stop-on-touch do not work.",
+        app_status.INPUT_PANE,
+        "no funcionan Esc dos veces (la tecla para detener) ni detenerse cuando tocas el mouse o el teclado.",
     ),
-    "Post events": ("Privacy_Accessibility", "Accessibility", "live mode cannot post clicks or keys."),
+    "Post events": (
+        "Privacy_Accessibility",
+        app_status.ACCESSIBILITY_PANE,
+        "el modo en vivo no puede mandar clics ni teclas.",
+    ),
 }
 
 
@@ -498,7 +526,7 @@ def _host_app() -> str:
         "WezTerm": "WezTerm",
         "ghostty": "Ghostty",
         "WarpTerminal": "Warp",
-    }.get(term, term or "your terminal app")
+    }.get(term, term or "tu app de Terminal")
 
 
 def doctor_fixes(
@@ -506,7 +534,7 @@ def doctor_fixes(
     key_vendors: set[str],
     local_up: set[str],
     cfg: Config,
-    host_app: str = "your terminal app",
+    host_app: str = "tu app de Terminal",
     app: tuple[str | None, bool | None] = (None, None),
     app_installed: bool = False,
 ) -> list[str]:
@@ -524,7 +552,16 @@ def doctor_fixes(
     return fixes
 
 
-CLI_TRY = 'piloto run --text "open the Downloads folder"'
+CLI_TRY = 'run --text "abre la carpeta Descargas"'
+
+
+def cli_try() -> str:
+    """The safe dry run to suggest, with a `piloto` that runs here: the
+    installer does not put it on the PATH, so then the venv's copy."""
+    import shutil
+
+    exe = "piloto" if shutil.which("piloto") else ".venv/bin/piloto"
+    return f"{exe} {CLI_TRY}"
 
 
 def all_good_line(has_app: bool, terminal_ready: bool) -> str:
@@ -533,10 +570,16 @@ def all_good_line(has_app: bool, terminal_ready: bool) -> str:
     when this terminal has them: otherwise it fails here and sends people
     back to granting the terminal."""
     if not has_app:
-        return f"All good. Try a safe dry run: {CLI_TRY}"
-    line = "All good. Try a request in Piloto.app: hold the talk shortcut, or click its menu bar icon and type."
+        return (
+            "Todo bien para piloto run en esta Terminal (no encontré Piloto.app, así que no revisé sus "
+            f"permisos). Prueba un ensayo seguro: {cli_try()}"
+        )
+    line = (
+        "Todo bien. Prueba un pedido en Piloto.app: mantén apretada la tecla para hablar, o haz clic en su "
+        "ícono de la barra de menús y escribe."
+    )
     if terminal_ready:
-        line += f" From this terminal: {CLI_TRY}"
+        line += f" Desde esta Terminal: {cli_try()}"
     return line
 
 
@@ -547,17 +590,19 @@ def terminal_permission_fixes(perms: list[tuple[str, str, str]], host_app: str) 
         if name == "Microphone":
             if status == "DENIED":
                 fixes.append(
-                    f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
-                    "System Settings > Privacy & Security > Microphone, then restart the app."
+                    f"El Micrófono está bloqueado para {host_app}. Solo hace falta para --voice. Actívalo en "
+                    f"{app_status.SETTINGS} > {app_status.MIC_PANE} y luego vuelve a abrir {host_app}."
                 )
             continue
         if status == "ok" or name not in PERM_PANES:
             continue
         pane, label, effect = PERM_PANES[name]
+        if label == app_status.ACCESSIBILITY_PANE:
+            label = app_status.control_pane()
         fixes.append(
-            f"{name} is off, so {effect} Open System Settings > Privacy & Security > {label}, turn on "
-            f"{host_app}, then quit and reopen it. Shortcut: "
-            f"open 'x-apple.systempreferences:com.apple.preference.security?{pane}'"
+            f"A {host_app} le falta {PERM_NAMES_ES.get(name, name)}: {effect} Abre {app_status.SETTINGS} > "
+            f"{label}, activa {host_app} y luego ciérrala y vuelve a abrirla. Atajo: "
+            f"open '{app_status.SETTINGS_URL}{pane}'"
         )
     return fixes
 
@@ -573,17 +618,17 @@ def _model_fixes(
     usable = bool(key_vendors) or bool(local_up)
     if not usable and sys.platform == "win32":
         fixes.append(
-            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
-            "For an offline demo run piloto run --provider fake:demo --text hi"
+            "No hay ningún modelo disponible. Pon $env:OPENROUTER_API_KEY en PowerShell o prende Ollama. "
+            "Para una demo sin modelo: piloto run --provider fake:demo --text hola"
         )
     elif not usable:
         fixes.append(
-            "No model is reachable: no API key in the environment and no local server running. Pick one: "
-            "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
-            "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
-            "Using the app instead? Paste the key in Piloto.app > Settings > Models; the app hands it "
-            "only to the brain it starts, not to this terminal. To try it with no model at all: "
-            "piloto run --provider fake:demo --text hi"
+            "No hay ningún modelo disponible: no hay API key en el entorno ni servidor local corriendo. "
+            "Elige uno: export OPENROUTER_API_KEY=... (una clave, muchos modelos), prende Ollama (ollama "
+            "serve), usa tu plan de Claude con el CLI claude (--provider claude-cli:haiku) o tu plan de "
+            "ChatGPT: instala el CLI de Codex, corre codex login y usa --provider chatgpt:. ¿Usas la app? "
+            "Pega la clave en Piloto.app > Ajustes > Modelos; la app solo se la pasa al cerebro que inicia, "
+            "no a esta Terminal. Para probar sin ningún modelo: piloto run --provider fake:demo --text hola"
         )
     elif not _vendor_has_key(cfg, cfg.provider):
         # The key's vendor, not the spec's: claude:... and openai-responses:...
@@ -591,34 +636,37 @@ def _model_fixes(
         key_vendor = _key_vendor(cfg.provider) or vendor
         env = KEY_ENV_FOR.get(key_vendor, f"the {key_vendor} key")
         alt = next((DEFAULT_PING_MODELS[v] for v in DEFAULT_PING_MODELS if v in key_vendors), None)
-        hint = f", or use a model you have a key for: --provider {alt}" if alt else ""
-        fix = f"The configured model {cfg.provider} needs {env}, which is not set. Set {env} in your environment{hint}."
+        hint = f", o usa un modelo para el que sí tienes clave: --provider {alt}" if alt else ""
+        fix = (
+            f"El modelo configurado {cfg.provider} necesita {env}, que no está puesta. "
+            f"Pon {env} en tu entorno{hint}."
+        )
         app_name = app[0]
         if app_name and APP_PROVIDERS.get(app_name.lower()) != key_vendor:
-            fix += f" This is only for a brain you start in this terminal: Piloto.app uses {app_name}."
+            fix += f" Esto es solo para un cerebro que inicies en esta Terminal: Piloto.app usa {app_name}."
         fixes.append(fix)
     elif vendor in LOCAL_SERVERS and vendor not in local_up:
         name, start = LOCAL_SERVERS[vendor]
         try:
-            where = f" at {cfg.base_url(vendor)}"
+            where = f" en {cfg.base_url(vendor)}"
         except ValueError:
             where = ""
         alt = next((f"--provider {v}:<model>" for v in LOCAL_SERVERS if v in local_up), None)
         alt = alt or next(
             (f"--provider {DEFAULT_PING_MODELS[v]}" for v in DEFAULT_PING_MODELS if v in key_vendors), None
         )
-        hint = f", or use a model that is ready: {alt}" if alt else ""
+        hint = f", o usa un modelo que ya está listo: {alt}" if alt else ""
         fixes.append(
-            f"The configured model {cfg.provider} runs on {name}, which is not serving any model{where}. "
-            f"Start it ({start}) and load a model{hint}."
+            f"El modelo configurado {cfg.provider} corre en {name}, que no está sirviendo ningún modelo{where}. "
+            f"Préndelo ({start}) y carga un modelo{hint}."
         )
     app_name, app_key_saved = app
     app_account = KEY_ENV_FOR.get(APP_PROVIDERS.get((app_name or "").lower(), ""))
     if app_name and app_account and app_key_saved is False:
         fixes.append(
-            f"Piloto.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Piloto > Settings > Models, or pick "
-            "Local there to use Ollama on this Mac with no key."
+            f"Piloto.app usa {app_name}, que necesita {app_account}, pero la app no tiene ninguna guardada, "
+            "así que todo pedido en la app falla. Pega la clave en Piloto > Ajustes > Modelos, o elige ahí "
+            "Local para usar Ollama en esta Mac sin clave."
         )
 
 
@@ -630,8 +678,8 @@ def doctor_notes(cfg: Config) -> list[str]:
         vendor = _key_vendor(cfg.decider) or "openai"
         env = (cfg.key_envs.get(vendor) or [KEY_ENV_FOR.get(vendor, "OPENAI_API_KEY")])[0]
         notes.append(
-            f"The safety checker {cfg.decider} has no key, so Piloto uses the offline 'local' checker. "
-            f"That works; set {env} for a smarter one."
+            f"El revisor de seguridad {cfg.decider} no tiene clave, así que Piloto usa el revisor 'local', "
+            f"sin internet. Funciona; pon {env} para uno más listo."
         )
     return notes
 
@@ -639,7 +687,7 @@ def doctor_notes(cfg: Config) -> list[str]:
 def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for the pointer lane. Sends no frames."""
     if not cfg.pointer or cfg.pointer.strip().lower() in ("off", "none"):
-        return "off (optional: PILOTO_POINTER=dexter and PILOTO_DEXTER_URL=ws://host:port/ws)", None
+        return "apagado (opcional: PILOTO_POINTER=dexter y PILOTO_DEXTER_URL=ws://host:puerto/ws)", None
     from .point import PointerError, pointer_url
     from .point.dexter import cleartext_remote
     from .point.dexter import probe as dexter_probe
@@ -647,19 +695,22 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     try:
         url = pointer_url(cfg.pointer, cfg)
     except PointerError as exc:
-        return f"MISCONFIGURED: {exc}", f"The pointer lane is on but {exc}."
+        return f"MAL CONFIGURADO: {exc}", f"El carril del puntero está prendido, pero {exc}."
     try:
         status = asyncio.run((probe or dexter_probe)(url, cfg.api_key("dexter")))
     except PointerError as exc:
-        return f"NOT REACHABLE: {exc}", (
-            f"The pointer lane is on but no dexter-server answers at {url}. Start one (on a Mac: "
-            "dexter-server serve --host 127.0.0.1 --port 8770 --device mlx), fix PILOTO_DEXTER_URL, "
-            "or unset PILOTO_POINTER."
+        return f"NO RESPONDE: {exc}", (
+            f"El carril del puntero está prendido, pero ningún dexter-server responde en {url}. Prende uno "
+            "(en una Mac: dexter-server serve --host 127.0.0.1 --port 8770 --device mlx), corrige "
+            "PILOTO_DEXTER_URL o quita PILOTO_POINTER."
         )
     line = f"{url} ok, {status}"
     if cleartext_remote(url):
-        line += " (WARNING: ws:// to another host sends app frames unencrypted; use wss:// or an SSH tunnel)"
-    return line + ". Frames flow only from a client with a target app.", None
+        line += (
+            " (AVISO: ws:// a otra computadora manda las imágenes de la app sin cifrar; usa wss:// o un "
+            "túnel SSH)"
+        )
+    return line + ". Solo se mandan imágenes desde un cliente con una app de destino.", None
 
 
 LOCAL_STT_START = (
@@ -667,47 +718,86 @@ LOCAL_STT_START = (
 )
 
 
+LANGUAGE_NAMES_ES = {
+    "en": "inglés",
+    "es": "español",
+    "fr": "francés",
+    "de": "alemán",
+    "pt": "portugués",
+    "ar": "árabe",
+    "hi": "hindi",
+    "zh": "chino",
+    "ja": "japonés",
+    "ko": "coreano",
+    "ru": "ruso",
+    "it": "italiano",
+    "nl": "neerlandés",
+    "pl": "polaco",
+    "tr": "turco",
+}
+
+
+def _probe_words_es(status: str) -> str:
+    """probe_local's words (audio/stt.py), as doctor prints them."""
+    if status.startswith("REFUSED"):
+        return "RECHAZADO: la voz local solo puede escuchar en 127.0.0.1 (esta Mac)"
+    for en, es in (
+        ("answers at ", "responde en "),
+        ("not running (", "no está corriendo ("),
+        ("REFUSED: ", "RECHAZADO: "),
+    ):
+        if status.startswith(en):
+            status = es + status[len(en) :]
+            break
+    return status.replace("; transcription not checked)", "; no se probó la transcripción)")
+
+
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio import local_speech
-    from .audio.stt import LOCAL_VENDOR, language_name, probe_local
+    from .audio.stt import LOCAL_VENDOR, language_name, normalize_language, probe_local
 
     vendor, _ = split_spec(cfg.stt)
-    lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
+    if cfg.stt_language:
+        name = LANGUAGE_NAMES_ES.get(normalize_language(cfg.stt_language)) or language_name(cfg.stt_language)
+        lang = f", idioma {name}"
+    else:
+        lang = ", idioma automático"
     if vendor == "fake":
-        return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
+        return f"{cfg.stt} (de prueba, no se manda audio a ningún lado){lang}", None
     if vendor == "off":
         # Not a problem to fix: typing works, and no audio goes anywhere.
         return (
-            "off (your model runs on this computer; pick a speech model here with --stt parakeet:v3 "
-            "or Settings > Voice, or set stt to choose a hosted one)",
+            "apagada (tu modelo corre en esta computadora; elige un modelo de voz aquí con --stt parakeet:v3 "
+            "o en Ajustes > Voz, o pon stt para elegir uno en la nube)",
             None,
         )
     if local_speech.is_local(cfg.stt):
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
-        status = "ready" if issue is None else "not ready"
-        return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
+        status = "lista" if issue is None else "no está lista"
+        return f"{cfg.stt}, el audio se queda en este equipo: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
-        where = "sent to " + (cfg.base_url(vendor) or vendor)
+        where = "se manda a " + (cfg.base_url(vendor) or vendor)
         key = _key_vendor(cfg.stt)
         missing = key is not None and cfg.api_key(key) is None
-        line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
+        line = f"{cfg.stt}, el audio {where}{lang}" + (" (falta la clave)" if missing else "")
         fix = None
         if missing:
             fix = (
-                f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
-                "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Cómo se usa, `make whisper`)."
+                f"La voz usa {cfg.stt}, que necesita {KEY_ENV_FOR.get(key, 'una clave de ' + key)}. Ponla, o "
+                "deja la voz en esta Mac con un servidor Whisper local: --stt whisper-local (README: Cómo se "
+                "usa, `make whisper`)."
             )
         return line, fix
     base = cfg.base_url_unchecked(LOCAL_VENDOR)
     status = asyncio.run((probe or probe_local)(base))
-    line = f"{cfg.stt}, audio stays on this Mac: {status}{lang}"
+    line = f"{cfg.stt}, el audio se queda en esta Mac: {_probe_words_es(status)}{lang}"
     if status.startswith("answers"):
         return line, None
     if status.startswith("REFUSED"):
         return line, (
-            f"The local speech-to-text URL is not on this Mac ({base}). Set "
+            f"La dirección de voz a texto local no está en esta Mac ({base}). Pon "
             "PILOTO_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:8178/v1."
         )
     from .audio import whisper_server
@@ -721,9 +811,17 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     elif not whisper_server.find_model():
         how = whisper_server.MODEL_HOWTO + " "
     return line, (
-        f"La voz se transcribe en este Mac, pero ningún servidor Whisper local responde en {base}. {how}"
+        f"La voz se transcribe en esta Mac, pero ningún servidor Whisper local responde en {base}. {how}"
         f"Inícialo así: {whisper_server.start_command(base, cfg.stt_language)}"
     )
+
+
+# chatgpt.INSTALL_HINT and SIGN_IN_HINT, as doctor says them.
+CODEX_INSTALL_ES = (
+    "Piloto no encontró un CLI de Codex de confianza. Instálalo tú (ver developers.openai.com/codex), "
+    "corre `codex login`, o pon codex_bin / PILOTO_CODEX_BIN con su ruta completa."
+)
+CODEX_SIGN_IN_ES = "Corre `codex login` en la Terminal y elige iniciar sesión con ChatGPT."
 
 
 def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | None]:
@@ -736,24 +834,24 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     selected = split_spec(cfg.provider)[0] in ("chatgpt", "codex")
     if not codex:
         if chatgpt.ownership_issue():
-            line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "Piloto cannot verify Codex CLI file ownership. Choose another provider."
+            line = "no busqué el CLI de Codex (en esta plataforma no se puede revisar de quién son los archivos)"
+            fix = "Piloto no puede revisar de quién son los archivos del CLI de Codex. Elige otro proveedor."
             return line, fix if selected else None
         return (
-            "Codex CLI not found (optional: lets Piloto use your ChatGPT plan, provider chatgpt:)",
-            chatgpt.INSTALL_HINT if selected else None,
+            "no encontré el CLI de Codex (opcional: deja que Piloto use tu plan de ChatGPT, proveedor chatgpt:)",
+            CODEX_INSTALL_ES if selected else None,
         )
     state = (status or chatgpt.login_status)(codex)
     words = {
-        "chatgpt": "signed in with ChatGPT",
-        "api-key": "signed in with an API key (not a ChatGPT plan)",
-        "signed-out": "not signed in",
-        "unknown": "sign-in state unknown",
+        "chatgpt": "con sesión de ChatGPT",
+        "api-key": "con sesión de API key (no es un plan de ChatGPT)",
+        "signed-out": "sin sesión iniciada",
+        "unknown": "no se sabe si tiene sesión",
     }[state]
-    line = f"Codex CLI at {codex}, {words}" + ("; selected" if selected else "; use it with --provider chatgpt:")
+    line = f"CLI de Codex en {codex}, {words}" + ("; elegido" if selected else "; úsalo con --provider chatgpt:")
     fix = None
     if selected and state in ("signed-out", "unknown"):
-        fix = f"The ChatGPT plan is selected but the Codex CLI is {words}. {chatgpt.SIGN_IN_HINT}"
+        fix = f"El plan de ChatGPT está elegido, pero el CLI de Codex está {words}. {CODEX_SIGN_IN_ES}"
     return line, fix
 
 
@@ -765,9 +863,9 @@ def claude_cli_check(cfg: Config, find=None) -> tuple[str, str | None]:
     found = (find or claude_cli.find_claude)(cfg)
     selected = split_spec(cfg.provider)[0] in ("claude-cli", "claude-code")
     if not found:
-        line = "claude CLI not found (optional: lets Piloto plan with your Claude plan, provider claude-cli:haiku)"
+        line = "no encontré el CLI claude (opcional: deja que Piloto planee con tu plan de Claude, proveedor claude-cli:haiku)"
         return line, claude_cli.INSTALL_HINT if selected else None
-    line = f"claude CLI at {found}" + ("; selected" if selected else "; use it with --provider claude-cli:haiku")
+    line = f"CLI claude en {found}" + ("; elegido" if selected else "; úsalo con --provider claude-cli:haiku")
     return line, None
 
 
@@ -787,35 +885,102 @@ def _port_open(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+BRAIN_PORT = 8765
+# Piloto.app moves to the next free port when another program holds 8765
+# (PilotoClient/BrainProcess.swift: 8766 to 8775).
+BRAIN_PORTS = range(BRAIN_PORT, BRAIN_PORT + 11)
+_PILOTO_BRAIN = re.compile(r"(?:^|[\s/])piloto(?:\.cli)?\s+serve(?:\s|$)")
+
+
+def _port_owner(port: int) -> str | None:
+    """The command line of the process listening on 127.0.0.1:`port`, or None
+    when it cannot be seen (lsof/ps missing, or another user's process)."""
+    r = _run_quiet(["/usr/sbin/lsof", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:LISTEN", "-t"])
+    if r is None or r.returncode != 0:
+        return None
+    for pid in r.stdout.split():
+        if pid.isdigit():
+            ps = _run_quiet(["/bin/ps", "-o", "command=", "-p", pid])
+            if ps is not None and ps.returncode == 0 and ps.stdout.strip():
+                return f"{ps.stdout.strip()} (pid {pid})"
+    return None
+
+
+def _short_command(command: str) -> str:
+    """`/long/path/Python srv.py (pid 1)` -> `Python srv.py, pid 1`."""
+    command, _, pid = command.partition(" (pid ")
+    head, _, tail = command.partition(" ")
+    short = (head.rsplit("/", 1)[-1] + (" " + tail if tail else ""))[:80]
+    return short + (f", pid {pid.rstrip(')')}" if pid else "")
+
+
+def brain_line(open_=None, owner=None) -> str:
+    """Where Piloto's brain is listening. A port held by another program is
+    not called a running brain."""
+    open_ = open_ or _port_open
+    owner = owner or _port_owner
+    how = "Piloto.app inicia uno solo; a mano: piloto serve"
+    foreign = None
+    for port in BRAIN_PORTS:
+        if not open_("127.0.0.1", port):
+            continue
+        command = owner(port)
+        if command is not None and _PILOTO_BRAIN.search(command.split(" (pid ")[0]):
+            line = f"corriendo en 127.0.0.1:{port}"
+            if port != BRAIN_PORT:
+                line += f" (el {BRAIN_PORT} lo usa otro programa)" if foreign else ""
+            return line
+        if port == BRAIN_PORT:
+            foreign = command or "un programa que no pude ver"
+            if command is None:
+                # Cannot tell whose it is: say so, never "running".
+                return (
+                    f"algo escucha en 127.0.0.1:{BRAIN_PORT}, pero no pude confirmar que sea el cerebro de "
+                    "Piloto (lsof no mostró el proceso)"
+                )
+    if foreign:
+        return (
+            f"no está corriendo. El puerto {BRAIN_PORT} lo usa otro programa ({_short_command(foreign)}), no "
+            f"Piloto; Piloto.app usa el siguiente libre ({BRAIN_PORT + 1} a {BRAIN_PORTS[-1]}) cuando la abres"
+        )
+    return f"no está corriendo ({how})"
+
+
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
     print(f"piloto {__version__} doctor\n")
-    print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for piloto run here):")
+    host = _host_app()
+    whose = "la app que corre esta Terminal" if host == "tu app de Terminal" else f"{host}, la app de esta Terminal"
+    print_report(f"Permisos de {whose} (solo cuentan para piloto run aquí, no para Piloto.app):")
     perms = _perm_checks()
+    width = app_status.ROW
     for name, status, why in perms:
-        print_report(why, first=f"  {name:<17} {status:<14} ", rest=" " * 32)
+        shown = f"{PERM_NAMES_ES.get(name, name):<{width}} {_perm_status_es(status):<14} "
+        print_report(why, first=f"  {shown}", rest=" " * (len(shown) + 2))
     app_lines, app_fixes, has_app = ([], [], False) if sys.platform != "darwin" else app_status.check()
     if app_lines:
         print()
         for line in app_lines:
             lead = line[: len(line) - len(line.lstrip())]
-            print_report(line.lstrip(), first=lead, rest=lead + "    ")
+            # A permission row wraps under its value; the heading wraps indented.
+            rest = lead + " " * (app_status.ROW + 1) if lead else "    "
+            print_report(line.lstrip(), first=lead, rest=rest)
     try:
         from .capture.displays import cursor_position, list_displays
 
-        print("\nDisplays:")
+        print("\nPantallas:")
         unit = "px" if sys.platform == "win32" else "pt"
         for d in list_displays():
-            main = " main" if d.is_main else ""
+            main = " principal" if d.is_main else ""
             print(
-                f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
+                f"  id {d.display_id}{main}: origen ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
             )
         cx, cy = cursor_position()
-        print(f"  cursor at ({cx:.0f},{cy:.0f})")
+        print(f"  cursor en ({cx:.0f},{cy:.0f})")
     except Exception as exc:
-        print(f"\nDisplays: error {exc}")
+        print(f"\nPantallas: error {exc}")
     print()
-    print_report("Provider keys (env var names only, values never printed):")
+    print_report("Claves de proveedores (solo el nombre de la variable; el valor nunca se muestra):")
     for vendor in (
         "openai",
         "anthropic",
@@ -828,9 +993,10 @@ def cmd_doctor(args) -> int:
         "deepgram",
     ):
         src = cfg.api_key_source(vendor)
-        status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
+        status = f"encontrada en ${src}" if src else "falta (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
         print_report(status, first=f"  {vendor:<18} ", rest=" " * 20)
-    print("\nLocal OpenAI-compatible servers:")
+    print()
+    print_report("Servidores locales compatibles con OpenAI:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
         print_report(status, first=f"  {vendor:<18} ", rest=" " * 20)
@@ -845,19 +1011,19 @@ def cmd_doctor(args) -> int:
         else:
             print_report(line.strip(), rest="  ")
     print()
-    print_report(f"Configured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
+    print_report(f"Configuración: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print_report(line, rest="  ")
-    brain_up = _port_open("127.0.0.1", 8765)
     if sys.platform == "win32":
-        how = "start with piloto serve"
+        brain = "corriendo" if _port_open("127.0.0.1", BRAIN_PORT) else "no está corriendo (inícialo con piloto serve)"
+        print_report(f"Cerebro en 127.0.0.1:{BRAIN_PORT}: {brain}", rest="  ")
     else:
-        how = "Piloto.app starts one by itself; by hand: piloto serve"
-    print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
+        print_report(f"Cerebro de Piloto: {brain_line()}", rest="  ")
     failed_pings = []
     if args.ping:
-        print("\nPing (tiny text requests, provider charges may apply):")
+        print()
+        print_report("Ping (pedidos de texto muy cortos; el proveedor puede cobrarlos):")
         specs = args.ping_spec or _ping_specs(cfg)
         for spec in specs:
             ok, message = asyncio.run(_ping(spec, cfg))
@@ -865,29 +1031,33 @@ def cmd_doctor(args) -> int:
             if not ok:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
-    print_report(f"Pointer lane: {point_line}", rest="  ")
+    print_report(f"Carril del puntero: {point_line}", rest="  ")
     voice_line, voice_fix = voice_check(cfg)
-    print_report(f"Voice (speech-to-text): {voice_line}", rest="  ")
+    print_report(f"Voz (de voz a texto): {voice_line}", rest="  ")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
-    print_report(f"ChatGPT plan: {plan_line}", rest="  ")
+    print_report(f"Plan de ChatGPT: {plan_line}", rest="  ")
     claude_line, claude_fix = claude_cli_check(cfg)
-    print_report(f"Claude plan: {claude_line}", rest="  ")
-    print_report("Agent CLIs signed in on this Mac (their own status command only):")
+    print_report(f"Plan de Claude: {claude_line}", rest="  ")
+    print_report("CLIs de agentes con sesión en esta Mac (solo su propio comando de estado):")
     for line in agent_accounts_check():
         print_report(line, first="  ", rest="    ")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
     up = _local_up(local)
-    if "signed in with ChatGPT" in plan_line:
+    if "con sesión de ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
-    if claude_line.startswith("claude CLI at"):
+    if claude_line.startswith("CLI claude en"):
         up.add("claude-cli")  # the user's Claude plan, through their own claude CLI
     fixes = app_fixes + doctor_fixes(perms, keys, up, cfg, _host_app(), selection, app_installed=has_app)
     if has_app:
         # Not fixes: turning these on helps only `piloto run` in this terminal, never Piloto.app.
         for fix in terminal_permission_fixes(perms, _host_app()):
-            print(f"\nNote (only for piloto run in this terminal, Piloto.app does not need it): {fix}")
+            print()
+            print_report(f"Nota (solo para piloto run en esta Terminal; Piloto.app no lo necesita): {fix}", rest="  ")
     if failed_pings:
-        fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
+        fixes.append(
+            f"Revisa arriba el resultado del ping de {', '.join(failed_pings)}. Confirma el nombre del modelo "
+            "y que tengas acceso."
+        )
     if point_fix:
         fixes.append(point_fix)
     if voice_fix:
@@ -898,11 +1068,12 @@ def cmd_doctor(args) -> int:
         fixes.append(claude_fix)
     for note in doctor_notes(cfg):
         print()
-        print_report(f"Note: {note}", rest="  ")
+        print_report(f"Nota: {note}", rest="  ")
     if not fixes:
-        print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
+        print()
+        print_report(all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
     else:
-        print(f"\nTo fix ({len(fixes)}):")
+        print(f"\nPor arreglar ({len(fixes)}):")
         for i, fix in enumerate(fixes, 1):
             print_report(fix, first=f"  {i}. ")
     return 0
@@ -1016,6 +1187,10 @@ async def _run_async(args, cfg: Config) -> int:
         fast_path=cfg.risk_fast_path,
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
+    # Orders from an earlier run never come back by themselves.
+    stale = tasks.expire_unfinished()
+    if isinstance(stale, list) and stale:
+        print(f"{len(stale)} orden(es) vieja(s) sin terminar: caducaron y no se van a hacer.", file=sys.stderr)
     from .act.ax import element_chain
     from .act.focus import make_front_app
 
@@ -1624,7 +1799,33 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+
+    tk = sub.add_parser("tasks", help="orders that were left unfinished: list them or clear them")
+    tk.add_argument("--config", help="TOML config path")
+    tsub = tk.add_subparsers(dest="tasks_cmd")
+    tsub.add_parser("list", help="show unfinished orders (the default)")
+    tsub.add_parser("clear", help="close every unfinished order so it is never done")
+    tk.set_defaults(func=cmd_tasks)
     return p
+
+
+def cmd_tasks(args) -> int:
+    from contextlib import closing
+
+    from .tasks import TaskStore
+
+    cfg = _config_from_args(args)
+    with closing(TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session="cli")) as store:
+        if (args.tasks_cmd or "list") == "clear":
+            stale = store.expire_unfinished("task_cleared")
+            print(f"Listo: {len(stale)} orden(es) sin terminar quedaron cerradas.")
+            return 0
+        pending = [t for t in store.list() if t.status != "done"]
+        if not pending:
+            print("No hay órdenes pendientes.")
+        for t in pending:
+            print(f"#{t.id} [{t.status}] {t.title}")
+        return 0
 
 
 def _running_apps() -> list[tuple[str, str]]:

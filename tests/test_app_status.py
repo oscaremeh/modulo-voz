@@ -43,37 +43,71 @@ def write(home, data):
 
 
 def test_all_allowed_reports_ok_and_no_fix(tmp_path):
-    lines, fixes = app_status.report(status(), None, now=NOW)
+    lines, fixes = app_status.report(status(input_monitoring=True), None, now=NOW, mac_version="27.2")
     assert fixes == []
-    assert "recorded by the app 3 min ago, /Applications/Piloto.app" in lines[0]
-    assert any(line.split() == ["Screen", "Recording", "ok"] for line in lines)
-    assert any("Talk shortcut" in line and line.endswith("ok") for line in lines)
+    assert "los guardó la app hace 3 min; /Applications/Piloto.app" in lines[0]
+    end = 2 + app_status.ROW
+    rows = {line[2:end].strip(): line[end:].strip() for line in lines[1:]}
+    assert rows == {
+        "Accesibilidad": "ok",
+        "Grabación de pantalla": "ok",
+        "Micrófono": "ok",
+        "Monitoreo de entrada": "ok",
+        "Atajo para hablar": "ok",
+    }
 
 
 def test_missing_grants_name_piloto_not_the_terminal():
-    s = status(screen_recording=False, accessibility=False, microphone="denied")
-    lines, fixes = app_status.report(s, None, now=NOW)
+    s = status(screen_recording=False, accessibility=False, microphone="denied", input_monitoring=False)
+    lines, fixes = app_status.report(s, None, now=NOW, mac_version="27.2")
     text = "\n".join(fixes)
-    assert len(fixes) == 3
-    assert "Screen Recording is off for Piloto" in text
-    assert "Accessibility is off for Piloto" in text and "System & App Protection Override" in text
-    assert "the microphone is off for Piloto" in text
-    assert text.count("turn on Piloto (not this terminal)") == 2
-    assert "MISSING" in "\n".join(lines) and "DENIED" in "\n".join(lines)
+    assert len(fixes) == 4
+    settings = "Ajustes del Sistema > Privacidad y seguridad > "
+    assert settings + "Accesibilidad, activa Módulo Piloto (no tu Terminal)" in text
+    assert settings + "Grabación de pantalla y audio del sistema, activa Módulo Piloto" in text
+    assert settings + "Micrófono y activa Módulo Piloto" in text
+    assert settings + "Monitoreo de entrada, activa Módulo Piloto" in text
+    assert "Privacy_ListenEvent" in text
+    assert text.count("(no tu Terminal)") == 3
+    assert "FALTA" in "\n".join(lines) and "NEGADO" in "\n".join(lines)
+
+
+def test_accessibility_pane_follows_the_macos_version():
+    s = status(accessibility=False, input_monitoring=True)
+    _, old = app_status.report(s, None, now=NOW, mac_version="27.2.1")
+    _, new = app_status.report(s, None, now=NOW, mac_version="27.3")
+    assert "Privacidad y seguridad > Accesibilidad," in old[0]
+    assert "Privacidad y seguridad > System & App Protection Override," in new[0]
+
+
+def test_unread_input_monitoring_is_never_ok():
+    """An app that does not report Monitoreo de entrada (older readiness.json):
+    the row says it could not be read, and it is a fix, never "Todo bien"."""
+    lines, fixes = app_status.report(status(), None, now=NOW)
+    assert any(line.split()[:3] == ["Monitoreo", "de", "entrada"] and "NO SE PUDO LEER" in line for line in lines)
+    assert len(fixes) == 1
+    assert "No pude leer el permiso de Monitoreo de entrada" in fixes[0]
+    assert "Ajustes del Sistema > Privacidad y seguridad > Monitoreo de entrada" in fixes[0]
 
 
 def test_talk_shortcut_problem_is_a_fix():
-    _, fixes = app_status.report(status(talk_shortcut_problem="⌥Space is already used by another app."), None, now=NOW)
+    s = status(input_monitoring=True, talk_shortcut_problem="⌥Espacio ya lo usa otra app.")
+    _, fixes = app_status.report(s, None, now=NOW)
     assert fixes == [
-        "Piloto.app's talk shortcut does not work: ⌥Space is already used by another app. "
-        "Pick another in Piloto > Settings > Shortcuts."
+        "El atajo para hablar de Piloto.app no funciona: ⌥Espacio ya lo usa otra app. "
+        "Elige otro en Piloto > Ajustes > Atajos."
     ]
 
 
 def test_mic_not_asked_is_not_a_problem():
-    lines, fixes = app_status.report(status(microphone="not-asked"), None, now=NOW)
+    lines, fixes = app_status.report(status(microphone="not-asked", input_monitoring=True), None, now=NOW)
     assert fixes == []
-    assert any("not asked yet" in line for line in lines)
+    assert any("todavía no se pide" in line for line in lines)
+
+
+def test_a_screen_frame_proves_screen_recording():
+    s = status(screen_recording=False, screen_frames_seen=True, input_monitoring=True)
+    assert app_status.report(s, None, now=NOW)[1] == []
 
 
 def test_installed_app_without_a_check_says_to_open_it_once(tmp_path, monkeypatch):
@@ -85,13 +119,41 @@ def test_installed_app_without_a_check_says_to_open_it_once(tmp_path, monkeypatc
     app.mkdir(parents=True)
     assert app_status.installed_app(tmp_path) == app
     lines, fixes = app_status.report(None, app, now=NOW)
-    assert "no check recorded yet" in lines[0]
-    assert "open -a Piloto" in fixes[0] and "belong to this terminal, not to Piloto.app" in fixes[0]
+    assert "la app todavía no los ha guardado" in lines[0]
+    assert sum("NO SE PUDO LEER" in line for line in lines) == 4
+    assert f'open "{app}"' in fixes[0] and "son de esta Terminal, no de Piloto.app" in fixes[0]
 
 
-def test_no_app_and_no_check_is_cli_only():
+def test_the_app_the_installer_builds_is_found(tmp_path, monkeypatch):
+    """Lupa, 18 Dec: right after ./instalar.sh the app is only in app/build/,
+    and doctor said "not found", checked the terminal and said "All good"."""
+    build = tmp_path / "repo/app/build/Piloto.app"
+    monkeypatch.setattr(app_status, "APP_PLACES", (tmp_path / "Applications/Piloto.app", build))
+    assert app_status.installed_app(tmp_path) is None
+    build.mkdir(parents=True)
+    lines, fixes, has_app = app_status.check(tmp_path, now=NOW)
+    assert has_app and app_status.installed_app(tmp_path) == build
+    assert str(build) in lines[0] and fixes and "Abre Piloto.app una vez" in fixes[0]
+
+
+def test_the_default_places_include_this_folders_build():
+    assert app_status.REPO_BUILD.parts[-3:] == ("app", "build", "Piloto.app")
+    assert (app_status.REPO_BUILD.parents[2] / "src" / "piloto" / "app_status.py").is_file()
+
+
+def test_a_status_from_another_copy_is_flagged(tmp_path):
+    app = tmp_path / "Piloto.app"
+    app.mkdir()
+    s = status(app_path="/otra/copia/Piloto.app", input_monitoring=True)
+    _, fixes = app_status.report(s, app, now=NOW)
+    assert len(fixes) == 1 and "otra copia de Piloto.app (/otra/copia/Piloto.app)" in fixes[0]
+
+
+def test_no_app_and_no_check_says_the_app_was_not_checked():
     lines, fixes = app_status.report(None, None, now=NOW)
-    assert fixes == [] and "CLI only" in lines[0]
+    assert "no encontré la app" in lines[0] and "app/build/" in lines[0] and "./instalar.sh" in lines[0]
+    assert fixes == []  # piloto run in this terminal works without the app
+    assert "no encontré Piloto.app, así que no revisé sus permisos" in cli.all_good_line(False, True)
 
 
 @pytest.mark.parametrize(
@@ -102,13 +164,15 @@ def test_unreadable_or_foreign_files_are_ignored(tmp_path, bad):
 
 
 def test_check_reads_the_file_from_home(tmp_path):
-    write(tmp_path, status(screen_recording=False))
+    write(tmp_path, status(screen_recording=False, input_monitoring=True))
     lines, fixes, has_app = app_status.check(tmp_path, now=NOW)
     assert has_app
-    assert len(fixes) == 1 and "Screen Recording" in fixes[0]
+    assert len(fixes) == 1 and "Grabación de pantalla" in fixes[0]
 
 
-@pytest.mark.parametrize(("ago", "words"), [(30, "just now"), (3 * 3600, "3 h ago"), (3 * 86400, "3 days ago")])
+@pytest.mark.parametrize(
+    ("ago", "words"), [(30, "hace un momento"), (3 * 3600, "hace 3 h"), (3 * 86400, "hace 3 días")]
+)
 def test_age_words(ago, words):
     assert app_status._age("2027-01-15T08:00:00Z", NOW + ago) == words
 
@@ -121,7 +185,7 @@ def test_doctor_fixes_leave_the_terminal_out_when_the_app_is_installed(monkeypat
     with_app = cli.doctor_fixes(perms, {"openrouter", "openai"}, set(), cfg, host_app="Ghostty", app_installed=True)
     assert with_app == []
     cli_only = cli.doctor_fixes(perms, {"openrouter", "openai"}, set(), cfg, host_app="Ghostty")
-    assert len(cli_only) == 3 and "turn on Ghostty" in "\n".join(cli_only)
+    assert len(cli_only) == 3 and "activa Ghostty" in "\n".join(cli_only)
 
 
 def run_doctor(monkeypatch, capsys, tmp_path, app_status_data, perms):
@@ -137,6 +201,7 @@ def run_doctor(monkeypatch, capsys, tmp_path, app_status_data, perms):
     monkeypatch.setattr(cli, "_perm_checks", lambda: perms)
     monkeypatch.setattr(cli, "_local_servers", AsyncMock(return_value=[]))
     monkeypatch.setattr(cli, "_port_open", lambda *args: True)
+    monkeypatch.setattr(cli, "_port_owner", lambda port: "python -m piloto.cli serve (pid 1)")
     monkeypatch.setattr(cli, "app_selection", lambda: ("OpenAI", True))
     monkeypatch.setattr(cli, "_host_app", lambda: "Ghostty")
     monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])
@@ -153,36 +218,68 @@ def run_doctor(monkeypatch, capsys, tmp_path, app_status_data, perms):
 @pytest.mark.skipif(sys.platform != "darwin", reason="Piloto.app is macOS only")
 def test_doctor_prints_the_app_section_and_demotes_terminal_rows(monkeypatch, capsys, tmp_path):
     out = run_doctor(
-        monkeypatch, capsys, tmp_path, status(accessibility=False), [("Screen Recording", "MISSING", "capture")]
+        monkeypatch,
+        capsys,
+        tmp_path,
+        status(accessibility=False, input_monitoring=True),
+        [("Screen Recording", "MISSING", "capture")],
     )
     # Doctor wraps to the terminal width, and the public CLI name is longer.
     flat = " ".join(out.split())
-    assert "Permissions of Ghostty, the app that runs this terminal (only for piloto run here):" in flat
-    assert "Piloto.app's own permissions (recorded by the app" in flat
-    fixes = flat.split("To fix (")[1]
-    assert "Accessibility is off for Piloto" in fixes
-    assert "turn on Ghostty" not in fixes
-    assert "Note (only for piloto run in this terminal, Piloto.app does not need it)" in flat
+    assert "Permisos de Ghostty, la app de esta Terminal (solo cuentan para piloto run aquí" in flat
+    assert "Grabación de pantalla FALTA" in flat
+    assert "Permisos de Piloto.app (los guardó la app" in flat
+    fixes = flat.split("Por arreglar (")[1]
+    assert "A Piloto.app le falta Accesibilidad" in fixes
+    assert "activa Ghostty" not in fixes
+    assert "Nota (solo para piloto run en esta Terminal; Piloto.app no lo necesita)" in flat
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Piloto.app is macOS only")
 def test_app_ready_but_terminal_not_points_to_the_app_not_the_cli_run(monkeypatch, capsys, tmp_path):
     """With the app ready and the terminal lacking grants, doctor said
     "All good. Try ... piloto run", which fails in that terminal and sends people back to granting it."""
-    out = run_doctor(monkeypatch, capsys, tmp_path, status(), [("Screen Recording", "MISSING", "capture")])
-    assert "To fix (" not in out
-    assert "All good. Try a request in Piloto.app" in out
-    assert "piloto run --text" not in out.split("All good.")[1]
+    out = run_doctor(
+        monkeypatch, capsys, tmp_path, status(input_monitoring=True), [("Screen Recording", "MISSING", "capture")]
+    )
+    assert "Por arreglar (" not in out
+    assert "Todo bien. Prueba un pedido en Piloto.app" in out
+    assert "piloto run --text" not in out.split("Todo bien.")[1]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Piloto.app is macOS only")
 def test_app_and_terminal_ready_offer_both(monkeypatch, capsys, tmp_path):
+    out = run_doctor(
+        monkeypatch, capsys, tmp_path, status(input_monitoring=True), [("Screen Recording", "ok", "capture")]
+    )
+    line = " ".join(out.split("Todo bien.")[1].split())
+    assert "Prueba un pedido en Piloto.app" in line and "Desde esta Terminal:" in line
+    assert "piloto run --text" in line
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Piloto.app is macOS only")
+def test_doctor_never_says_all_good_when_the_app_permissions_are_unread(monkeypatch, capsys, tmp_path):
     out = run_doctor(monkeypatch, capsys, tmp_path, status(), [("Screen Recording", "ok", "capture")])
-    line = out.split("All good.")[1]
-    assert "Try a request in Piloto.app" in line and "From this terminal: piloto run --text" in line
+    assert "Todo bien" not in out
+    assert "NO SE PUDO LEER" in out and "Por arreglar (1)" in out
 
 
 def test_all_good_line():
-    assert cli.all_good_line(False, True).startswith("All good. Try a safe dry run: piloto run")
+    assert cli.all_good_line(False, True).startswith("Todo bien para piloto run en esta Terminal")
+    assert cli.all_good_line(False, True).endswith("piloto " + cli.CLI_TRY)
     assert "piloto run" not in cli.all_good_line(True, False)
-    assert cli.all_good_line(True, True).endswith(cli.CLI_TRY)
+    assert cli.all_good_line(True, True).endswith(cli.cli_try())
+
+
+def test_brain_line_names_a_foreign_program_on_8765():
+    """Lupa, 18 Dec: doctor said the brain was running while 8765 belonged to another program."""
+    def open_(host, port):
+        return port in (8765, 8766)
+
+    owners = {8765: "/usr/bin/Python srv.py (pid 67082)", 8766: "/x/.venv/bin/python -m piloto.cli serve --port 8766 (pid 9)"}
+    assert cli.brain_line(open_, owners.get) == "corriendo en 127.0.0.1:8766 (el 8765 lo usa otro programa)"
+    line = cli.brain_line(lambda h, p: p == 8765, owners.get)
+    assert line.startswith("no está corriendo. El puerto 8765 lo usa otro programa (Python srv.py, pid 67082)")
+    assert cli.brain_line(lambda h, p: p == 8765, lambda p: "/v/bin/piloto serve (pid 3)") == "corriendo en 127.0.0.1:8765"
+    assert "no pude confirmar" in cli.brain_line(lambda h, p: p == 8765, lambda p: None)
+    assert cli.brain_line(lambda h, p: False, owners.get).startswith("no está corriendo (Piloto.app inicia uno")

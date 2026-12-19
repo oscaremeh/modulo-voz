@@ -13,7 +13,7 @@ se desplaza. Contesta en voz alta con una voz de macOS (`MODULO_PILOTO_VOZ`, por
 | Carpeta | Qué hay |
 |---|---|
 | `app/` | La app en Swift (Swift Package, se compila solo con Command Line Tools). `PilotoApp` (interfaz), `PilotoClient` (captura, audio, ejecutor de clics, tecla), `PilotoCore` (protocolo, seguridad, ajustes), `piloto-client` (cliente de línea de comandos), `FixtureApp` (app de prueba). Pruebas en `app/Tests`. |
-| `src/piloto/` | El cerebro en Python: `cli.py` (comandos `run`, `serve`, `doctor`…), `server/` (sesiones de la app por WebSocket en 127.0.0.1:8765), `providers/` (Claude por Claude Code CLI o por `ANTHROPIC_API_KEY`), `safety/` (la compuerta de seguridad), `capture/`, `audio/`, `telemetry.py` (bitácora local en `runs/`). |
+| `src/piloto/` | El cerebro en Python: `cli.py` (comandos `run`, `serve`, `doctor`…), `server/` (sesiones de la app por WebSocket en 127.0.0.1:8765), `providers/` (Claude por `ANTHROPIC_API_KEY` por defecto, o por Claude Code CLI si el usuario lo elige), `safety/` (la compuerta de seguridad), `capture/`, `audio/`, `telemetry.py` (bitácora local en `runs/`). |
 | `tests/` | Pruebas de Python (pytest). |
 | `protocol/` | Contrato app-cerebro en JSON Schema (`piloto-protocol.v1.json`). |
 | `scripts/install.sh` | Arma `.venv` y `app/build/Piloto.app`. `./instalar.sh` (raíz) lo llama después de preparar Homebrew, uv, whisper-cpp y el modelo en `modelos/`. |
@@ -47,6 +47,5 @@ Corre `make test` (o al menos la parte que tocaste) antes de decir que algo qued
 ## Estilo del repo
 
 - Textos para el usuario en español de México, palabras sencillas.
-- Nada de créditos, agradecimientos, «inspirado en» ni «basado en», ni enlaces a otros repos o autores.
-  No uses nombres viejos del proyecto: el producto se llama **Módulo Piloto** (la app, `Piloto.app`; el paquete, `piloto`).
+- El producto se llama **Módulo Piloto** (la app, `Piloto.app`; el paquete, `piloto`).
 - No hagas commit ni push sin que Oscar lo pida.

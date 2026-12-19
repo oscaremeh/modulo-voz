@@ -138,10 +138,54 @@ def test_multi_turn_conversation_is_flattened():
     assert "[user]\nuno" in text and "[assistant]\ndos" in text and text.endswith("tres")
 
 
-def test_the_default_planner_is_the_claude_cli_when_it_is_installed(monkeypatch):
+def test_the_default_planner_is_anthropics_api_even_with_claude_installed(monkeypatch):
+    """Claude Code is an option chosen by hand, never the default."""
     from piloto import config
 
     monkeypatch.setattr(claude_cli, "find_claude", lambda *a, **k: "/opt/homebrew/bin/claude")
-    assert config.default_provider() == "claude-cli:haiku" == Config().provider
-    monkeypatch.setattr(claude_cli, "find_claude", lambda *a, **k: None)
     assert config.default_provider() == config.ANTHROPIC_SPEC == Config().provider
+
+
+def test_find_claude_with_finders_short_path_looks_in_the_usual_folders(tmp_path):
+    """Piloto.app opened from Finder has PATH=/usr/bin:/bin:/usr/sbin:/sbin:
+    `claude` in ~/.local/bin or ~/.claude/local must still be found."""
+    finder = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    for sub in (".local/bin", ".claude/local"):
+        home = tmp_path / sub.replace("/", "-")
+        folder = home / sub
+        folder.mkdir(parents=True)
+        for d in (home, *folder.relative_to(home).parents, folder.relative_to(home)):
+            os.chmod(home / d, 0o755)
+        exe = folder / "claude"
+        exe.write_text("#!/bin/sh\nexit 0\n")
+        exe.chmod(0o755)
+        assert claude_cli.find_claude(env=finder, home=home) == str(exe), sub
+        # The CLI's own trimmed PATH keeps the folder it lives in.
+        assert str(folder) in claude_cli.child_env(str(exe), env=finder, home=home)["PATH"].split(os.pathsep)
+
+
+def test_the_app_spec_claude_cli_reaches_the_brain_as_chosen(tmp_path, monkeypatch):
+    """Piloto.app starts `serve --app-provider claude-cli:haiku` when no key is
+    saved and `claude` is installed (ModelChoice.firstWorking)."""
+    from piloto.cli import APP_PROVIDERS, KEY_ENV_FOR
+    from piloto.config import load_config
+
+    monkeypatch.delenv("PILOTO_PROVIDER", raising=False)
+    path = tmp_path / "config.toml"
+    path.write_text("")
+    cfg = load_config(path, app_provider="claude-cli:haiku")
+    assert cfg.provider == "claude-cli:haiku" and not cfg.provider_note
+    assert APP_PROVIDERS["claude code"] == "claude-cli"
+    assert KEY_ENV_FOR.get("claude-cli") is None, "needs no API key"
+
+
+def test_the_app_offers_claude_code_but_never_picks_it():
+    """Kept in step with the app: Claude Code is in the provider list, and
+    the first pick without a key is still the Demo model."""
+    from piloto import first_model
+
+    root = Path(__file__).resolve().parents[1]
+    launch = (root / "app/Sources/PilotoCore/BrainLaunch.swift").read_text()
+    assert 'vendor: "claude-cli", keyAccount: nil,\n                 defaultModel: "haiku"' in launch
+    no_key = lambda vendor: False  # noqa: E731
+    assert first_model.pick(no_key, lambda: False, lambda: []) == "fake:demo"

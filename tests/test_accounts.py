@@ -123,6 +123,6 @@ def test_classify_keeps_a_category_only():
 
 def test_doctor_lines_come_from_detect_only():
     lines = agent_accounts_check(lambda: {"codex": accounts.SIGNED_IN, "claude": accounts.MISSING})
-    assert lines[0] == "ChatGPT (codex): signed in; use provider chatgpt: (no API key)"
-    assert lines[1] == "Claude (claude): not found"
-    assert lines[2] == "Antigravity (agy): not found"
+    assert lines[0] == "ChatGPT (codex): con sesión iniciada; en Piloto usa el proveedor chatgpt: (sin API key)"
+    assert lines[1] == "Claude (claude): no está instalado"
+    assert lines[2] == "Antigravity (agy): no está instalado"

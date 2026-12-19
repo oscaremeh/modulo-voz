@@ -11,7 +11,13 @@ and any input line while one is in front.
 Names compare without case, accents or extra spaces, and also without
 spaces ("Script Editor" = "scripteditor"); a path counts by its last part,
 without ".app"; a bundle id by itself, its last part and that part before a
-dash ("dev.warp.Warp-Stable" -> "warp").
+dash ("dev.warp.Warp-Stable" -> "warp"). The names macOS shows in other
+languages count too ("终端", "Kurzbefehle", "Moniteur d'activité"; see
+blocked_names_localized).
+
+Spotlight and other launchers open an app from its name: typing a blocked
+app's name, or the start of one, in a launcher is refused too
+(launcher_refusal).
 """
 
 from __future__ import annotations
@@ -19,6 +25,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Iterable
+
+from .blocked_names_localized import LOCALIZED_BLOCKED, LOCALIZED_SETTINGS
 
 REASON = "Esa app no la abro ni la manejo por seguridad"
 PRIVACY_REASON = "Los ajustes de Privacidad y seguridad no los toco por seguridad"
@@ -61,7 +69,8 @@ BLOCKED_NAMES = frozenset(
         "monitor de actividad",
     }
 )
-_BLOCKED_NO_SPACES = frozenset(n.replace(" ", "") for n in BLOCKED_NAMES)
+_ALL_BLOCKED = BLOCKED_NAMES | LOCALIZED_BLOCKED
+_BLOCKED_NO_SPACES = frozenset(n.replace(" ", "") for n in _ALL_BLOCKED)
 
 BLOCKED_BUNDLES = frozenset(
     {
@@ -136,8 +145,9 @@ _BUNDLE = re.compile(r"^[a-z0-9][a-z0-9\-]*(\.[a-z0-9][a-z0-9\-]*)+$")
 
 def normalize(name: str) -> str:
     """Lower case, no accents, single spaces."""
-    plain = unicodedata.normalize("NFKD", name)
-    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    plain = unicodedata.normalize("NFKD", name).replace("\u2019", "'").replace("\u2018", "'")
+    # No accents and no invisible marks (soft hyphen, zero-width space).
+    plain = "".join(c for c in plain if not unicodedata.combining(c) and unicodedata.category(c) != "Cf")
     return " ".join(plain.lower().split())
 
 
@@ -168,14 +178,14 @@ def is_blocked_app(name: str | None) -> bool:
     ks = keys(name)
     if ks[0] in BLOCKED_BUNDLES:
         return True
-    return any(k in BLOCKED_NAMES or k.replace(" ", "") in _BLOCKED_NO_SPACES for k in ks if k)
+    return any(k in _ALL_BLOCKED or k.replace(" ", "") in _BLOCKED_NO_SPACES for k in ks if k)
 
 
 def is_settings(name: str | None) -> bool:
     if not isinstance(name, str) or not name.strip():
         return False
     ks = keys(name)
-    return ks[0] in SETTINGS_BUNDLES or ks[0] in SETTINGS_NAMES
+    return ks[0] in SETTINGS_BUNDLES or ks[0] in SETTINGS_NAMES or ks[0] in LOCALIZED_SETTINGS
 
 
 def mentions_privacy(text: str | None) -> bool:
@@ -219,4 +229,55 @@ def front_refusal(apps: Iterable[str | None], texts: Iterable[str | None] = ()) 
             return f"{REASON}: {a}"
     if any(is_settings(a) for a in apps) and any(mentions_privacy(t) for t in texts):
         return PRIVACY_REASON
+    return None
+
+
+# Launchers that open an app from its typed name.
+LAUNCHER_BUNDLES = frozenset(
+    {"com.apple.spotlight", "com.raycast.macos", "com.runningwithcrayons.alfred", "com.apple.launchpad.launcher"}
+)
+LAUNCHER_WORDS = re.compile(r"\b(?:spotlight|raycast|alfred|launchpad)\b")
+# Shortest typed start of a name that counts: Spotlight opens Terminal
+# from "ter" and Return.
+_MIN_PREFIX = 3
+# Words Spotlight also finds a terminal by.
+LAUNCHER_ONLY = frozenset({"shell", "zsh", "bash", "commandline", "lineadecomandos", "tty"})
+# A name this long at the start of the text still finds the app.
+_LONG_NAMES = frozenset(n for n in _BLOCKED_NO_SPACES if len(n) >= 4)
+
+
+def is_launcher(name: str | None) -> bool:
+    """An app or element (name, bundle id) that opens apps from a typed name."""
+    if not isinstance(name, str) or not name.strip():
+        return False
+    low = normalize(name)
+    return low in LAUNCHER_BUNDLES or bool(LAUNCHER_WORDS.search(low))
+
+
+def names_blocked_app(text: str | None) -> bool:
+    """Typed launcher text that would find a blocked app: its name (any
+    language, with or without spaces or ".app") or the start of one."""
+    if not isinstance(text, str):
+        return False
+    t = normalize(_strip_quotes(text.replace("\n", " ").replace("\r", " ")))
+    if not t:
+        return False
+    if is_blocked_app(t):
+        return True
+    flat = t.replace(" ", "")
+    if flat in LAUNCHER_ONLY or any(flat.startswith(n) for n in _LONG_NAMES):
+        # "terminal.app", "terminal tab": Spotlight still lists the app.
+        return True
+    if len(flat) < (_MIN_PREFIX if flat.isascii() else 2):
+        return False
+    return any(n.startswith(flat) for n in _BLOCKED_NO_SPACES) or any(
+        n.startswith(t) for n in _ALL_BLOCKED
+    )
+
+
+def launcher_refusal(typed: str | None) -> str | None:
+    """Why typing `typed` (all the text typed in the launcher so far) is
+    refused, or None."""
+    if names_blocked_app(typed):
+        return f"{REASON}: {_strip_quotes(typed or '').strip()} (Spotlight)"
     return None

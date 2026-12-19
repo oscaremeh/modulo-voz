@@ -109,13 +109,11 @@ ok "modelos/ggml-${MODELO}.bin"
 
 # ------------------------------------------------------------------ 4. Claude
 paso "Claude"
-if command -v claude >/dev/null 2>&1; then
-  ok "Claude Code está instalado (no hace falta llave)"
-elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   ok "Hay una llave ANTHROPIC_API_KEY en tu terminal (no se muestra)"
 else
-  aviso "No encontré Claude Code ni una llave ANTHROPIC_API_KEY. Sin una de las dos, Piloto no puede pensar."
-  aviso "Instala Claude Code desde https://claude.com/claude-code y entra con tu cuenta."
+  aviso "Piloto usa tu llave de la API de Anthropic. La app te la pide al abrirla; para la terminal, ponla en ANTHROPIC_API_KEY."
+  aviso "Opcional: en Ajustes > Modelos puedes elegir Claude Code (tu propio plan; revisa los términos de Anthropic)."
 fi
 
 # ------------------------------------------------------------------ 5. cerebro y app

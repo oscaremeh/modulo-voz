@@ -30,13 +30,18 @@ public enum InputReadiness {
         /// the capture stream within `framesSeenWindow`. ScreenCaptureKit
         /// delivers no frame without the grant, so this proves it works.
         public var screenFramesSeen: Bool
+        /// `CGPreflightListenEventAccess()` (Monitoreo de entrada: the talk
+        /// key and stopping when the user touches the mouse or keyboard).
+        /// Nil when not read. Reported to `piloto doctor`, never a blocker here.
+        public var inputMonitoring: Bool?
 
         public init(screenRecording: Bool, accessibility: Bool, microphone: Microphone,
-                    screenFramesSeen: Bool = false) {
+                    screenFramesSeen: Bool = false, inputMonitoring: Bool? = nil) {
             self.screenRecording = screenRecording
             self.accessibility = accessibility
             self.microphone = microphone
             self.screenFramesSeen = screenFramesSeen
+            self.inputMonitoring = inputMonitoring
         }
 
         /// Screen Recording works: macOS says so, or a frame just proved it.
@@ -144,6 +149,8 @@ public enum InputReadiness {
         public var screenFramesSeen: Bool
         public var accessibility: Bool
         public var microphone: Microphone
+        /// Monitoreo de entrada; nil (left out of the file) when not read.
+        public var inputMonitoring: Bool?
         /// "saved", "missing" or "not-needed" for the selected model.
         public var modelKey: String
         public var provider: String
@@ -154,6 +161,7 @@ public enum InputReadiness {
         enum CodingKeys: String, CodingKey {
             case version, checkedAt = "checked_at", appPath = "app_path", screenRecording = "screen_recording"
             case screenFramesSeen = "screen_frames_seen", accessibility, microphone, modelKey = "model_key", provider
+            case inputMonitoring = "input_monitoring"
             case talkShortcutProblem = "talk_shortcut_problem", problems
         }
 
@@ -165,6 +173,7 @@ public enum InputReadiness {
             screenFramesSeen = p.screenFramesSeen
             accessibility = p.accessibility
             microphone = p.microphone
+            inputMonitoring = p.inputMonitoring
             self.provider = provider
             self.modelKey = modelKey
             self.talkShortcutProblem = talkShortcutProblem

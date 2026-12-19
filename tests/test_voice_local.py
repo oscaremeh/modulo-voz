@@ -238,7 +238,7 @@ def test_cleartext_override_never_lets_local_stt_leave_the_mac(monkeypatch):
     with pytest.raises(LocalURLError, match="must listen on 127.0.0.1"):
         make_stt(cfg.stt, cfg)
     line, fix = voice_check(cfg)
-    assert line.endswith("language auto") and "REFUSED" in line and "not on this Mac" in fix
+    assert line.endswith("idioma automático") and "RECHAZADO" in line and "no está en esta Mac" in fix
 
 
 def test_run_with_a_remote_local_stt_url_exits_with_a_plain_message(tmp_path, monkeypatch):
@@ -422,7 +422,7 @@ def test_gemini_transcription_names_the_language_in_its_prompt():
 def test_doctor_says_whether_the_local_server_answers(offline, whisper):
     cfg = Config(stt="whisper-local", stt_language="es")
     line, fix = voice_check(cfg)
-    assert "audio stays on this Mac" in line and f"answers at {whisper.url}" in line and "Spanish" in line
+    assert "el audio se queda en esta Mac" in line and f"responde en {whisper.url}" in line and "español" in line
     assert fix is None
     assert [r["path"] for r in whisper.requests] == ["/v1/models"]  # a GET, no audio sent
 
@@ -430,9 +430,9 @@ def test_doctor_says_whether_the_local_server_answers(offline, whisper):
         return "not running (http://127.0.0.1:8178/v1)"
 
     line, fix = voice_check(cfg, probe=down)
-    assert "not running" in line and "whisper-server --host 127.0.0.1" in fix
+    assert "no está corriendo" in line and "whisper-server --host 127.0.0.1" in fix
     line, fix = voice_check(Config(stt="openai:gpt-4o-mini-transcribe"))
-    assert "sent to https://api.openai.com/v1" in line
+    assert "se manda a https://api.openai.com/v1" in line
     assert asyncio.run(probe_local("http://10.0.0.1:8178/v1")).startswith("REFUSED")
 
 
@@ -447,7 +447,7 @@ def test_doctor_prints_the_voice_line(offline, whisper, capsys, monkeypatch):
     monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])
     assert main(["doctor", "--stt", "whisper-local", "--stt-language", "es"]) == 0
     out = capsys.readouterr().out
-    assert "Voice (speech-to-text): whisper-local, audio stays on this Mac: answers at" in out
+    assert "Voz (de voz a texto): whisper-local, el audio se queda en esta Mac: responde en" in out
 
 
 def test_doctor_checks_on_device_stt_models(monkeypatch):
@@ -455,13 +455,13 @@ def test_doctor_checks_on_device_stt_models(monkeypatch):
 
     monkeypatch.setattr(local_speech, "problem", lambda spec: f"The speech model {spec} is not downloaded.")
     line, fix = voice_check(Config(stt="parakeet:v3"))
-    assert "sent to" not in line
-    assert "audio stays on this device: not ready" in line
+    assert "se manda a" not in line
+    assert "el audio se queda en este equipo: no está lista" in line
     assert fix == "The speech model parakeet:v3 is not downloaded."
 
     monkeypatch.setattr(local_speech, "problem", lambda spec: None)
     line, fix = voice_check(Config(stt="parakeet:v3"))
-    assert "audio stays on this device: ready" in line
+    assert "el audio se queda en este equipo: lista" in line
     assert fix is None
 
 

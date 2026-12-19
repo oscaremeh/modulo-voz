@@ -84,13 +84,13 @@ class AgentCLI:
 
 
 CLIS = (
-    AgentCLI("codex", "codex", ("login", "status"), "ChatGPT", "provider chatgpt: (no API key)", _classify_codex),
+    AgentCLI("codex", "codex", ("login", "status"), "ChatGPT", "el proveedor chatgpt: (sin API key)", _classify_codex),
     AgentCLI(
         "claude",
         "claude",
         ("auth", "status"),
         "Claude",
-        "provider claude-cli:haiku (funciona con tu Claude Code con sesión iniciada, sin API key)",
+        "el proveedor claude-cli:haiku (funciona con tu Claude Code con sesión iniciada, sin API key)",
         _classify_claude,
     ),
     AgentCLI(
@@ -98,7 +98,7 @@ CLIS = (
         "agy",
         ("login", "--status"),
         "Antigravity",
-        "a Gemini API key (no Antigravity route yet)",
+        "una API key de Gemini (todavía no hay ruta para Antigravity)",
         _classify_exit,
     ),
 )
@@ -195,18 +195,18 @@ def detect(
 def summary(found: dict[str, str]) -> list[str]:
     """Plain lines for `piloto doctor`: what is signed in and what Piloto does with it."""
     words = {
-        SIGNED_IN: "signed in",
-        API_KEY_ONLY: "signed in with an API key",
-        SIGNED_OUT: "not signed in",
-        UNKNOWN: "sign-in state unknown",
-        TIMED_OUT: f"no answer within {TIMEOUT:g} s",
-        MISSING: "not found",
+        SIGNED_IN: "con sesión iniciada",
+        API_KEY_ONLY: "con sesión iniciada con una API key",
+        SIGNED_OUT: "sin sesión iniciada",
+        UNKNOWN: "no se sabe si tiene sesión",
+        TIMED_OUT: f"no contestó en {TIMEOUT:g} s",
+        MISSING: "no está instalado",
     }
     lines = []
     for c in CLIS:
         state = found.get(c.id, MISSING)
         line = f"{c.account} ({c.binary}): {words[state]}"
         if state == SIGNED_IN:
-            line += f"; use {c.route}"
+            line += f"; en Piloto usa {c.route}"
         lines.append(line)
     return lines

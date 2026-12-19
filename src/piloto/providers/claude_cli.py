@@ -79,7 +79,10 @@ def find_claude(config: Any = None, env: dict[str, str] | None = None, home: Pat
         p = os.path.expanduser(explicit)
         return trusted_executable(p) if os.path.isabs(p) else None
     seen: set[str] = set()
-    for folder in [*_candidate_dirs(home or Path.home()), *_path_dirs(env)]:
+    home = home or Path.home()
+    # ~/.claude/local: where Claude Code's older installer puts `claude`.
+    # Kept in step with AgentCLI.ownDirectories in the app.
+    for folder in [*_candidate_dirs(home), str(home / ".claude/local"), *_path_dirs(env)]:
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
@@ -99,6 +102,7 @@ def child_env(claude: str, env: dict[str, str] | None = None, home: Path | None 
         os.path.dirname(claude),
         os.path.dirname(os.path.realpath(claude)),
         *_candidate_dirs(home or Path.home()),
+        str((home or Path.home()) / ".claude/local"),
         *_SYSTEM_PATH,
     ]
     path: list[str] = []
