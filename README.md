@@ -1,111 +1,154 @@
-<img src="docs/hero.jpg" width="100%" alt="Módulo Voz: habla con tu Mac y Claude te contesta">
+# Módulo Piloto
 
-# Módulo Voz
+Le hablas en español a tu Mac y Claude ve tu pantalla y hace clic por ti.
 
-**Mantienes una tecla, le hablas a tu Mac y Claude lo hace y te contesta en voz alta.**
-
-![Mac](https://img.shields.io/badge/solo-Mac-black) ![Claude Code](https://img.shields.io/badge/Claude%20Code-naranja-D97757) ![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB) ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)
+![Módulo Piloto](docs/hero.jpg)
 
 ## Qué hace
 
-```
- 🎙️ Mantienes Option derecha y hablas
-        │
-        ▼
- ✍️ Whisper pasa tu voz a texto (en tu Mac, gratis)
-        │
-        ▼
- 🧠 Claude Code decide qué hacer (de una lista cerrada)
-        │
-        ▼
- 💻 Tu Mac lo hace  ──►  🔊 te contesta en voz alta + 🪟 ventanita con lo que oyó
+Mantienes apretada la tecla **Option de la derecha**, dices lo que quieres («dale clic al botón Descargar») y sueltas la tecla. Piloto:
+
+1. **Te escucha** y convierte tu voz en texto con Whisper, que corre dentro de tu Mac. Tu voz no sale de tu computadora.
+2. **Mira tu pantalla** y le manda lo que ve a Claude para decidir qué hacer.
+3. **Mueve un cursor que tú ves** hasta el lugar correcto y hace clic, escribe o se desplaza por ti.
+4. **Te contesta en voz alta**, con una voz en español de tu Mac.
+
+Claude puede ser el de **Claude Code** que ya tienes instalado en tu Mac (no necesitas llave) o una llave tuya de Anthropic (`ANTHROPIC_API_KEY`).
+
+## Instalar en 1 paso
+
+Necesitas una Mac con chip Apple (M1 o más nuevo) y macOS 14 o más nuevo. Abre la app **Terminal** y pega:
+
+```bash
+git clone https://github.com/oscaremeh/modulo-piloto
+cd modulo-piloto
+./instalar.sh
 ```
 
-Lo que puede hacer hoy:
+`instalar.sh` revisa y prepara todo por ti, y lo puedes correr las veces que quieras (lo que ya está, se lo salta):
 
-| Le dices… | Tu Mac… |
+- Revisa que tengas las herramientas de Apple (Command Line Tools) y Homebrew. Si falta algo, te dice exactamente qué comando correr.
+- Instala con Homebrew lo que falte: **uv** (para Python) y **whisper-cpp** (Whisper).
+- Baja una sola vez el modelo de Whisper en español (466 MB) a la carpeta `modelos/` de este repo. Si prefieres uno más chico y rápido (148 MB): `MODULO_PILOTO_TAMANO=base ./instalar.sh`.
+- Arma el cerebro (Python, dentro de la carpeta `.venv`) y la app `app/build/Piloto.app`.
+- Corre el revisor y te dice qué sigue.
+
+No pide la contraseña de tu Mac (no usa `sudo`). Lo único que escribe fuera de esta carpeta es Homebrew y un archivito con la ruta del cerebro en `~/Library/Application Support/Piloto/brain.json` (nunca llaves).
+
+Si no tienes Claude Code, instálalo desde https://claude.com/claude-code y entra con tu cuenta.
+
+### Permisos que tienes que dar
+
+La primera vez que abres Piloto, tu Mac te pide permisos. Dale que sí a los cuatro, en **Ajustes del Sistema > Privacidad y seguridad**:
+
+| Permiso | Para qué |
 |---|---|
-| «Abre Safari y búscame vuelos a Cancún» | abre Safari con la búsqueda y te dice «Listo, ya te abrí la búsqueda» |
-| «Recuérdame grabar mañana a las 9» | crea el recordatorio en la app Recordatorios |
-| «Apúntame una nota: comprar café» | crea la nota en la app Notas |
-| «Abre Spotify» | abre la app |
-| «¿Qué hora es?» | te dice la hora |
-| Cualquier pregunta corta | te contesta en voz alta |
-
-## Instalación (un paso)
-
-```bash
-git clone https://github.com/oscaremeh/modulo-voz && cd modulo-voz && ./instalar.sh
-```
-
-Luego arráncalo:
-
-```bash
-python3 voz.py
-```
-
-¿Prefieres que Claude te guíe? Entra a la carpeta y escribe `claude`, luego pídele «instálamelo».
-
-**Necesitas:** una Mac, [Claude Code](https://claude.com/claude-code) con tu cuenta, [Homebrew](https://brew.sh) y las herramientas de Xcode (si faltan, el instalador te dice cómo: `xcode-select --install`). El instalador baja Whisper y un modelo de voz gratis (~470 MB, una sola vez).
-
-**Permisos (la primera vez):** macOS te pide **Micrófono** y **Accesibilidad** para la app desde la que lo corres (Terminal, iTerm o tu editor). Si no salen, ve a *Ajustes del Sistema › Privacidad y seguridad* y prende esa app. Módulo Voz te avisa en la terminal si falta alguno.
+| **Grabación de pantalla** | Para ver tu pantalla. |
+| **Accesibilidad** | Para mover el cursor, hacer clic y escribir. |
+| **Micrófono** | Para escucharte mientras aprietas la tecla. |
+| **Monitoreo de entrada** | Para saber cuándo aprietas la tecla Option de la derecha, y para detenerse si tú tocas el mouse o el teclado. |
 
 ## Cómo se usa
 
-| Quieres… | Haz esto |
-|---|---|
-| Hablarle | Mantén **Option derecha**, habla y suéltala |
-| Que se calle | **Esc**, o mantén la tecla y di «para» |
-| Apagarlo | **Ctrl+C** en la terminal |
-| Probar sin micrófono | `python3 voz.py --texto "qué hora es"` |
-| Revisar instalación y permisos | `python3 voz.py --revisar` |
+1. Abre la app:
+
+   ```bash
+   open app/build/Piloto.app
+   ```
+
+   Whisper se prende solo la primera vez que hablas (si prefieres prenderlo a mano: `make whisper`).
+
+2. **Mantén apretada la tecla Option de la derecha**, di lo que quieres y **suelta la tecla**.
+3. Mira el cursor: va al lugar, hace la acción y te contesta en voz alta.
+
+### Dos pruebas para empezar
+
+- Abre cualquier página que tenga un botón «Descargar» y di: **«Dale clic al botón Descargar»**.
+- Con Safari o Chrome abierto, di: **«Busca gatos en Google y abre el primer resultado»**.
+
+Empieza en modo **solo mirar** (abajo) para ver qué haría antes de dejarlo actuar.
+
+## Modos
+
+| Modo | En la app | En la terminal | Qué pasa |
+|---|---|---|---|
+| **Solo mirar** | Solo mirar | `--dry-run` (es el modo por defecto) | Te enseña dónde haría clic y qué escribiría, pero **no hace nada**. |
+| **Actuar** | Segundo plano | `--live` | Hace los clics y escribe por ti en tus apps mientras tú sigues trabajando. Tu puntero se queda donde está. |
+| **Actuar con tu mouse** | Manejar | | Usa tu mouse y tu teclado de verdad. Si mueves el mouse, recuperas el control. |
+| **Guía** | Guía | | Te explica, te señala y dibuja en la pantalla. Tú haces los clics; él nunca actúa. |
+
+En la terminal, `--live` te pregunta antes de empezar si de verdad quieres que actúe. Por ejemplo:
+
+```bash
+.venv/bin/piloto run --provider claude-cli --text "dale clic al botón Descargar"           # solo mirar
+.venv/bin/piloto run --provider claude-cli --live --text "dale clic al botón Descargar"    # actuar
+```
+
+Con una llave de Anthropic en vez de Claude Code, usa `--provider anthropic:<modelo>`.
+
+## Qué ve y a dónde va tu pantalla
+
+Dicho sin rodeos:
+
+- **Piloto toma fotos de tu pantalla** mientras trabaja, con la herramienta de captura de macOS (ScreenCaptureKit). Como máximo **4 fotos por segundo**.
+- **Esas fotos se mandan a Claude** (por Claude Code con tu cuenta, o a Anthropic con tu llave) para que decida dónde hacer clic. Ahí salen de tu Mac.
+- **Las fotos no se guardan en tu disco.** Viven solo en la memoria mientras se usan, como JPEG, y luego se tiran.
+- **Los campos de contraseña se tapan** antes de mandar la foto. Claude no ve lo que escribes ahí.
+- **Tu voz no sale de tu Mac.** Whisper la convierte en texto dentro de tu computadora; a Claude solo le llega el texto.
+- **Bitácora de texto, solo en tu Mac.** Cuando usas Piloto desde la terminal (`piloto run`), guarda un archivo de texto por sesión en una carpeta `runs/` (dentro de la carpeta desde donde lo corres): tiempos, eventos, lo que pediste, los comandos que decidió y el texto que escribió por ti. **No guarda imágenes**: de cada foto solo anota su tamaño y la hora. Los archivos solo los puedes leer tú (permisos de dueño). La app solo escribe esta bitácora si arrancas el cerebro con `--runs-dir`. Puedes borrar la carpeta `runs/` cuando quieras.
 
 ## Seguridad
 
-- **Lista cerrada:** Claude solo puede elegir entre abrir una app, buscar en Safari, crear una nota, crear un recordatorio, decir la hora o contestar. No corre comandos de terminal y no abre apps que corren código (Terminal, Editor de Scripts, Automator, Atajos, editores de código, Llaveros).
-- **No inventa con el silencio:** si el audio viene vacío, Whisper a veces «oye» frases como «Subtitulado por la comunidad de Amara.org»; esas se tiran y no llegan a Claude.
-- **Nada que borre, envíe ni pague.** Esas acciones no existen; si se lo pides, te dice «Eso no lo hago: no borro, no envío ni pago nada».
-- **Siempre lo puedes parar:** Esc, o mantener la tecla y decir «para», lo callan y cancelan lo que esté haciendo: si Claude todavía estaba pensando, la acción ya no se hace. Ctrl+C lo apaga.
-- Lo que dices nunca se pega dentro de un AppleScript: va como dato aparte, después de `--`, así que ni un texto que empiece con `-e` se toma como código.
-- Claude corre aislado: en una carpeta vacía, sin herramientas, sin tus CLAUDE.md, ganchos (hooks) ni ajustes, y contesta con 1 o 2 frases cortas.
+- **Te pregunta antes** de cualquier clic que mande algo, borre algo o pague algo.
+- **No toca la Terminal ni Acceso a Llaveros (Keychain).** Se niega a actuar ahí.
+- **Esc dos veces** detiene todo al instante.
+- **Si tocas tu mouse o tu teclado**, se pausa y te deja el control.
+- **Si dices «para»**, cancela lo que estaba haciendo.
+- **Solo mirar** es el modo por defecto en la terminal: no hace nada hasta que tú lo pidas.
 
-## Qué es local y qué no
+## Elegir la voz
 
-- **En tu Mac:** pasar tu voz a texto (Whisper), la voz que te contesta (`say` de macOS) y las acciones.
-- **Por internet:** el texto de lo que dijiste va a Claude Code para decidir qué hacer. Usa tu plan de Claude.
-
-## Ajustes
-
-| Variable | Para qué | Valor por defecto |
-|---|---|---|
-| `MODULO_VOZ_MODELO` | modelo de Claude | `haiku` (el más rápido) |
-| `MODULO_VOZ_VOZ` | voz de macOS | la primera voz en español de México |
-| `MODULO_VOZ_WHISPER_MODELO` | otro modelo de Whisper | `modelos/ggml-small.bin` |
-| `MODULO_VOZ_TAMANO` (al instalar) | `base` baja un modelo más chico y rápido | `small` |
-
-## Qué hay adentro
-
-```
-modulo-voz/
-├── voz.py               arranque: escucha → piensa → hace → habla
-├── instalar.sh          instalación en un paso
-├── modulo_voz/
-│   ├── escuchar.py      tecla para hablar + Whisper
-│   ├── pensar.py        Claude Code elige la acción (lista cerrada)
-│   ├── acciones.py      AppleScript: Safari, Notas, Recordatorios, apps, hora
-│   └── hablar.py        voz con say + ventanita
-├── mac/
-│   ├── tecla.swift      oye la tecla y graba el micrófono
-│   └── ventanita.swift  panel flotante con lo que oyó
-└── pruebas/             pruebas automáticas
-```
-
-## Pruebas
+Piloto te contesta con una voz de tu Mac. Por defecto usa **Mónica**. También puedes elegir **Paulina** (español de México) o **Flo** (más alegre). Se elige con la variable `MODULO_PILOTO_VOZ`:
 
 ```bash
-python3 -m unittest discover -s pruebas
+# Para probar cómo suena cada una:
+say -v "Mónica" "Hola, ya te abrí la página"
+say -v "Paulina" "Hola, ya te abrí la página"
+say -v "Flo" "Hola, ya te abrí la página"
+
+# Abrir la app con otra voz:
+open --env MODULO_PILOTO_VOZ=Paulina app/build/Piloto.app
 ```
 
-<img src="docs/icon.png" width="110" alt="Módulo Voz">
+No importan mayúsculas ni acentos («monica» sirve). Si esa voz no está instalada, Piloto usa otra voz en español de tu Mac. También la puedes elegir en **Ajustes** de la app.
 
-Licencia MIT · Hecho por [@oscar.emeh](https://www.instagram.com/oscar.emeh/) · Serie **Módulo**
+**Voces más naturales.** Apple tiene voces en español mucho mejores (Mejoradas y Premium) que no vienen instaladas. Para bajarlas:
+
+1. Abre **Ajustes del Sistema > Accesibilidad > Contenido leído**.
+2. En **Voz del sistema**, abre la lista y elige **Gestionar voces…**
+3. Busca **Español** y marca la que quieras, por ejemplo **Paulina (Mejorada)** o **Juan (Mejorada)** para México, o **Marisol (Premium)** si te gusta el acento de España. Espera a que baje.
+4. Revisa el nombre exacto con `say -v '?' | grep -i es_` y úsalo en `MODULO_PILOTO_VOZ`.
+
+## Problemas comunes
+
+Primero corre el revisor. Te dice qué falta y cómo arreglarlo, en palabras sencillas:
+
+```bash
+make doctor
+```
+
+| Lo que pasa | Qué hacer |
+|---|---|
+| No me escucha | Revisa que Piloto tenga permiso de **Micrófono**. Si sigue sin oírte, prende Whisper a mano con `make whisper`. |
+| No ve la pantalla o sale negra | Dale permiso de **Grabación de pantalla** y vuelve a abrir la app. |
+| No hace clic ni escribe | Dale permiso de **Accesibilidad**. |
+| No reacciona a la tecla Option | Dale permiso de **Monitoreo de entrada** y vuelve a abrir la app. |
+| Dice que no puede pensar | Instala Claude Code y entra con tu cuenta, o pon tu llave en `ANTHROPIC_API_KEY`. |
+| Me pide permisos otra vez después de recompilar | Normal con la firma simple. Usa `make app` en vez de `./instalar.sh` para que macOS recuerde los permisos. |
+| Algo se quedó a medias | Vuelve a correr `./instalar.sh`: es seguro repetirlo. |
+
+Otros comandos útiles: `make help`.
+
+## Licencia
+
+MIT. Ver [LICENSE](LICENSE).

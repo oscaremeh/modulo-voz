@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleDisplayName</key>
+	<string>Módulo Piloto</string>
+	<key>CFBundleExecutable</key>
+	<string>Piloto</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.oscaremeh.piloto.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Módulo Piloto</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.3.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Módulo Piloto mira tu pantalla para ver lo que le pides y revisar su propio trabajo.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Módulo Piloto te escucha mientras mantienes presionada la tecla para hablar, para que le pidas cosas con tu voz.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Cuando tu ajuste de voz no puede transcribir lo que dices, Módulo Piloto usa el reconocimiento de voz de Apple en esta Mac. No se envía nada.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Módulo Piloto usa Apple Events para controlar apps en tu Mac cuando se lo pides.</string>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>Módulo Piloto usa Accesibilidad para presionar botones y escribir en apps por ti, y para detenerse en cuanto tocas el mouse o el teclado.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License</string>
+</dict>
+</plist>
