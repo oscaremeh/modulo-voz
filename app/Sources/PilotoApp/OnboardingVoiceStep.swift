@@ -7,8 +7,8 @@ import SwiftUI
 /// installed state, the recommended default, download progress and Cancel.
 /// Nothing downloads until the user picks a model, and nothing is bundled in
 /// the DMG; every file is checked against its SHA-256 by the brain before it
-/// counts. Continuing with no model is fine: speech then goes to the cloud,
-/// or the user types instead.
+/// counts. Continuing with no model is fine: the brain then uses its own
+/// speech-to-text (Whisper on this Mac by default), or the user types instead.
 extension OnboardingView {
     @ViewBuilder var voiceStep: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -73,7 +73,7 @@ extension OnboardingView {
                     speechRow(m)
                 }
                 Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
-                cloudRow
+                defaultSpeechRow
             }
             .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(OB.line, lineWidth: 1))
@@ -82,9 +82,14 @@ extension OnboardingView {
     }
 
     var speechNote: String {
-        state.speechModel.isEmpty
-            ? "Nada se descarga hasta que elijas un modelo. Puedes seguir sin uno y elegirlo después en Ajustes > Voz."
-            : "Tu voz se queda en esta Mac, así que el modo En vivo se queda apagado. El texto de lo que dices sí va a tu modelo."
+        switch state.speechPlace {
+        case .model:
+            return "Tu voz se queda en esta Mac, así que el modo En vivo se queda apagado. El texto de lo que dices sí va a tu modelo."
+        case .thisMac:
+            return "Tu voz se queda en esta Mac y no necesitas descargar nada. El texto de lo que dices sí va a tu modelo."
+        case .cloud, .brainDecides:
+            return "Nada se descarga hasta que elijas un modelo. Puedes seguir sin uno y elegirlo después en Ajustes > Voz."
+        }
     }
 
     func speechRow(_ m: LocalSpeechModel) -> some View {
@@ -147,25 +152,37 @@ extension OnboardingView {
         speech.install(m.id) { [state] in state.speechModel = m.id }
     }
 
-    var cloudRow: some View {
-        let on = state.speechModel.isEmpty
+    /// What turns speech into text with no model picked, named as the
+    /// connected brain reported it: never the cloud while it uses Whisper here.
+    var noModelRow: (name: String, detail: String) {
+        switch state.speechPlace {
+        case .thisMac: return ("Whisper en esta Mac", "Tu voz no sale de tu Mac.")
+        case .cloud: return ("Nube", "Sin descarga. Tu voz va con tu pedido, a las empresas que aceptaste.")
+        case .model, .brainDecides:
+            return ("Automática", "Sin descarga. Usa lo que tenga configurado el cerebro; de fábrica, Whisper en esta Mac.")
+        }
+    }
+
+    var defaultSpeechRow: some View {
+        let on = state.speechPlace != .model
+        let row = noModelRow
         return HStack(spacing: 12) {
-            Image(systemName: on ? "checkmark.circle.fill" : "cloud")
+            Image(systemName: on ? "checkmark.circle.fill" : "waveform")
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(on ? OB.accentText : OB.ink2)
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Nube").font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                Text("Sin descarga. Tu voz va con tu pedido, a las empresas que aceptaste.")
+                Text(row.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                Text(row.detail)
                     .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             if on {
-                OBStatusTag(on: true, onText: "En uso").obLabel("Voz a texto en la nube: en uso")
+                OBStatusTag(on: true, onText: "En uso").obLabel("Voz a texto, \(row.name): en uso")
             } else {
                 Button("Usar") { state.speechModel = "" }
                     .buttonStyle(OBSecondaryButton())
-                    .obControl("Usar voz a texto en la nube", hint: "Manda tu voz con tu pedido en vez de dejarla en esta Mac")
+                    .obControl("Usar voz a texto automática", hint: "Deja de usar el modelo descargado y usa lo que tenga configurado el cerebro")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

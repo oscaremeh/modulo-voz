@@ -85,7 +85,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
     .permissions: ["Paso 2 de 3: Permisos", "Deja que Módulo Piloto vea, oiga y actúe", "\(ControlPermission.name()): ",
                    "Grabación de pantalla: ", "Micrófono: ", "Atrás", "Continuar"],
     .voice: ["Paso 3 de 3: Voz", "Háblale", "para hablar, en cualquier app", "Voz a texto", "Descargar Parakeet v3",
-             "texto en la nube", "También decir las respuestas en voz alta", "Voz de las respuestas: En esta Mac",
+             "Voz a texto, Automática: en uso", "También decir las respuestas en voz alta", "Voz de las respuestas: En esta Mac",
              "Voz de las respuestas: OpenAI", "Escuchar una prueba", "Omitir", "Continuar"],
     .practice: ["Práctica, opcional", "Pruébalo sin riesgo", "Muéstrame", "Práctica: ", "en tu pantalla", "Modo: Segundo plano",
                 "Modo: Guía", "Presiona Escape dos veces para detener todo", "Pregunta antes",

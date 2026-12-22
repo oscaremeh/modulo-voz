@@ -56,3 +56,25 @@ def test_live_click_that_opens_a_new_page_then_done_ends_done():
     assert _clicks(backend) == 1  # no second click on the new page
     second = provider.calls[1]["messages"][1].content
     assert "Confirmed commands: click 1023 77 left (ok)" in second and HINT in second
+
+
+def test_the_model_is_told_that_its_click_changed_the_screen():
+    brain, provider, _, _ = _live(
+        ["click 1023 77 left\n", 'done "listo"\n'], decider=FakeDecider({"risk": 0, "step_done": 0.5}), max_turns=10
+    )
+    _screen_moves_after_each_action(brain)
+    asyncio.run(brain.run("Dale clic al botón Obtener Firefox"))
+    second = provider.calls[1]["messages"][1].content
+    assert "The screen changed after click 1023 77 left, so its target may be gone" in second
+    assert "if a step is left, do it now" in second
+
+
+def test_a_click_that_changed_nothing_is_never_called_a_success():
+    brain, provider, _, _ = _live(
+        ["click 1023 77 left\n", 'done "listo"\n'],
+        decider=FakeDecider({"risk": 0, "step_done": 0.5}),
+        max_turns=10,
+    )
+    asyncio.run(brain.run("Dale clic al botón Obtener Firefox"))
+    second = provider.calls[1]["messages"][1].content
+    assert "No visible screen change after click 1023 77 left" in second and "The screen changed after" not in second

@@ -121,7 +121,7 @@ struct SpeechRecognitionSection: View {
     var body: some View {
         Section(header: FormHeader("Reconocimiento de voz")) {
             Picker("Entender la voz con", selection: $state.speechModel) {
-                Text("Nube").tag("")
+                Text(state.speechPlace == .thisMac ? "Whisper en esta Mac" : "Nube").tag("")
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
                     Text($0.name + " (en esta Mac)").tag($0.id)
                 }
@@ -174,8 +174,15 @@ struct SpeechRecognitionSection: View {
     }
 
     var note: String {
-        state.speechModel.isEmpty
-            ? "Tu voz va a un servicio en la nube. Descarga un modelo abajo (de Hugging Face) para transcribir en esta Mac, sin clave."
-            : "Se usa con la tecla para hablar. Tu voz se queda en esta Mac; el texto de lo que dices sí va a tu modelo. El modo En vivo se queda apagado mientras uses un modelo de aquí, porque manda tu voz en directo a su modelo."
+        switch state.speechPlace {
+        case .thisMac:
+            return "El cerebro usa Whisper en esta Mac: tu voz no sale de ella. El texto de lo que dices sí va a tu modelo."
+        case .cloud:
+            return "Tu voz va a un servicio en la nube. Descarga un modelo abajo (de Hugging Face) para transcribir en esta Mac, sin clave."
+        case .brainDecides:
+            return "Se usa lo que tenga configurado el cerebro: de fábrica, Whisper en esta Mac. Si lo cambiaste a un servicio en la nube, tu voz va ahí."
+        case .model:
+            return "Se usa con la tecla para hablar. Tu voz se queda en esta Mac; el texto de lo que dices sí va a tu modelo. El modo En vivo se queda apagado mientras uses un modelo de aquí, porque manda tu voz en directo a su modelo."
+        }
     }
 }

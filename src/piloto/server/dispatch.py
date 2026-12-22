@@ -11,7 +11,7 @@ from PIL import Image
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import STOPPED_BEFORE_SEND, Brain, rehearsal
 from ..clock import ActionTiming
 from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
@@ -265,6 +265,9 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.clipboard_said = False
+        # Dry-run planned an action in this task: what the model says after it
+        # ("ya lo envié") would sound like it was done.
+        self.rehearsed = False
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
         self.stopping = lambda: False
@@ -278,7 +281,8 @@ class WireSink(Executor):
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
         if cmd.verb == "say":
-            await s.emit("say", text=cmd.args["text"])
+            text = cmd.args["text"]
+            await s.emit("say", text=rehearsal(text) if self.rehearsed and s.mode == "dry-run" else text)
         if cmd.verb == "task":
             await s.publish_tasks()
         if s.local:
@@ -331,6 +335,7 @@ class WireSink(Executor):
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
+            self.rehearsed = self.rehearsed or s.mode == "dry-run"
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))
             s.action_times.append(

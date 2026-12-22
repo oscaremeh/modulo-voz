@@ -1503,28 +1503,9 @@ DOCUMENT_APPS = frozenset(
 # Code editors also hold AI chat and prompt boxes (Cursor's agent, VS Code's
 # chat, Copilot Chat, JetBrains AI) and terminals (sudo, ssh), all text areas
 # too. Only the code editor itself, named as one (CODE_EDITOR_AREA), is
-# exempt; anything else in these apps asks.
-CODE_EDITOR_APPS = frozenset(
-    {
-        "com.apple.dt.xcode",
-        "com.microsoft.vscode",
-        "com.todesktop.230313mzl4w4u92",  # Cursor
-        "com.jetbrains.intellij",
-        "com.jetbrains.intellij.ce",
-        "com.jetbrains.pycharm",
-        "com.jetbrains.pycharm.ce",
-        "com.jetbrains.webstorm",
-        "com.jetbrains.goland",
-        "com.jetbrains.clion",
-        "com.jetbrains.rider",
-        "com.jetbrains.rubymine",
-        "com.jetbrains.phpstorm",
-        "com.jetbrains.datagrip",
-        "com.jetbrains.rustrover",
-        "com.sublimetext.3",
-        "com.sublimetext.4",
-    }
-)
+# exempt; anything else in these apps asks. They are all blocked apps, denied
+# before this rule is read (blocked_apps); it stays as a second check.
+CODE_EDITOR_APPS = blocked_apps.CODE_EDITOR_BUNDLES
 EDITOR_APPS = DOCUMENT_APPS | CODE_EDITOR_APPS
 MULTILINE_ROLES = {"AXTextArea", "document"}
 # How a code editor's own text area names itself: Xcode's "Source Editor",

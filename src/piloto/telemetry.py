@@ -2,7 +2,9 @@
 
 One file per session under `runs/`. Each line is a JSON object with `t`
 (session seconds), `type` and fields. Frames are not stored, only their
-sizes and timestamps. Typed text is stored, so treat runs/ as private.
+sizes and timestamps. What Piloto types is stored only as its length, and
+recognizable keys are hidden (typed_text.py). The user's request is stored, so
+runs/ is still private.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .clock import SessionClock
+from .typed_text import TypedTextScrubber
 
 
 class Telemetry:
@@ -26,9 +29,10 @@ class Telemetry:
         self.enabled = enabled
         self.path: Path | None = None
         self._fh = None
+        self._typed = TypedTextScrubber()
         if enabled:
             d = Path(runs_dir)
-            # Typed text lands here: a new runs dir and every log are owner-only.
+            # The user's requests land here: a new runs dir and every log are owner-only.
             # An existing dir keeps the mode its owner gave it.
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.path = d / f"{self.session_id}.jsonl"
@@ -38,7 +42,7 @@ class Telemetry:
     def event(self, type_: str, **fields: Any) -> None:
         if not self._fh:
             return
-        rec = {"t": round(self.clock.now(), 4), "type": type_, **fields}
+        rec = {"t": round(self.clock.now(), 4), "type": type_, **self._typed.scrub(fields)}
         self._fh.write(json.dumps(rec, default=str) + "\n")
         self._fh.flush()
 

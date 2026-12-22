@@ -31,6 +31,10 @@ make demo              # prueba en solo mirar, sin llave
 make test              # make test-python + make test-swift
 ```
 
+Las pruebas de Python necesitan el extra `[dev]` (pytest y compañía). `make test-python` lo instala solo; para correr
+pytest a mano: `uv pip install --python .venv/bin/python -e '.[dev]'` y luego
+`.venv/bin/python -m pytest -p no:cacheprovider tests/<archivo>`.
+
 Corre `make test` (o al menos la parte que tocaste) antes de decir que algo quedó.
 
 ## Reglas de seguridad (no negociables)
@@ -40,7 +44,8 @@ Corre `make test` (o al menos la parte que tocaste) antes de decir que algo qued
   el mouse o el teclado pausa; «para» cancela. Si una prueba de seguridad falla, arregla el código, no la prueba.
 - **Solo mirar (dry-run) es el modo por defecto.** No cambies eso.
 - **Nunca guardes fotos de la pantalla en disco.** Viven en memoria (JPEG, máx. 4 por segundo) y solo van a Claude.
-  La bitácora de `runs/` guarda texto y tamaños, nunca imágenes. Los campos de contraseña siempre se tapan.
+  La bitácora de `runs/` guarda texto y tamaños, nunca imágenes, y de lo que Piloto escribe solo el largo
+  (`typed_text.py`). Los campos de contraseña siempre se tapan.
 - **La voz se queda en la Mac**: Whisper solo en 127.0.0.1.
 - Nunca imprimas, guardes ni subas llaves o secretos.
 

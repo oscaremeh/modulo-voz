@@ -131,14 +131,14 @@ cat <<FIN
 
 Listo. Lo que sigue:
 
-  1. Prende Whisper (déjalo corriendo en una ventana de Terminal):
-       make whisper
-  2. Abre la app:
+  1. Abre la app:
        open app/build/Piloto.app
-  3. La primera vez tu Mac te pide permisos. Dale que sí a los cuatro, en
+  2. La primera vez tu Mac te pide permisos. Dale que sí a los cuatro, en
      Ajustes del Sistema > Privacidad y seguridad:
        Grabación de pantalla, Accesibilidad, Micrófono y Monitoreo de entrada.
-  4. Mantén apretada la tecla Option de la derecha, habla y suelta.
+  3. Mantén apretada la tecla Option de la derecha, habla y suelta.
+     Whisper se prende solo la primera vez que hablas (si prefieres prenderlo
+     a mano: make whisper).
 
   Si algo no funciona:  make doctor
 FIN

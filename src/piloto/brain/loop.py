@@ -210,6 +210,8 @@ class BrainConfig:
     draw_visible: bool = False
     # The Piloto app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    # The terminal runner on macOS: it can `open "App"` (act/openapp.py).
+    cli_open: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
@@ -335,6 +337,15 @@ class RunResult:
     # call itself failed (bad key, rate limit, network, a reply that could not
     # be read); "" for any other failure.
     failed_model: str = ""
+
+
+REHEARSAL = "Ensayo, no hice nada: "
+
+
+def rehearsal(text: str) -> str:
+    """What the model says it did, in a mode that never acts (dry-run): it was
+    told to assume its commands worked, so its words sound like it did it."""
+    return text if not text or text.startswith(REHEARSAL) else REHEARSAL + text
 
 
 class Printer:
@@ -1507,6 +1518,11 @@ class Brain:
                 self._opened = None
             else:
                 self._opened = res.opened_app or cmd.args["text"]
+            if res.opened_pid is not None:
+                # Read back in front by the opener, after the gate let the
+                # line through: later keys go to it, not to the app that was
+                # in front when a confirmation was answered.
+                self._refocus_target, self._target_pending = res.opened_pid, False
             if self.cfg.background and res.opened_kind == "app":
                 # Background never brings an app forward, so the next
                 # screenshot still shows the old app in front. Without this a
@@ -1804,6 +1820,7 @@ class Brain:
             platform=self.cfg.platform,
             language=self.cfg.language,
             app_client=self.cfg.app_client,
+            cli_open=self.cfg.cli_open,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )
@@ -2189,6 +2206,20 @@ class Brain:
                     self.feedback.append(
                         f"No visible screen change after {cmd.as_written}. "
                         "Verify the target position or try a different control."
+                    )
+            elif self._last_mutating_cmd is not None:
+                cmd = self._last_mutating_cmd
+                if cmd.verb in ("click", "double", "el_press") or (
+                    cmd.verb == "press" and "return" in cmd.args.get("keys", [])
+                ):
+                    # A model that no longer sees the button it clicked read
+                    # that as a miss and went looking for it on the new page.
+                    # Only the fact, never "it worked": that made it claim a
+                    # step it had not done yet.
+                    self.feedback.append(
+                        f"The screen changed after {cmd.as_written}, so its target may be gone: do not look for it "
+                        "again. Compare the new screenshot with every step of the task: if a step is left, do it "
+                        'now; if the screenshot shows them all done, reply with done "summary" alone.'
                     )
             self._last_mutating_cmd = None
         return no_change

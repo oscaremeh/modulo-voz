@@ -128,10 +128,14 @@ def _platform_prompt(platform: str | None = None) -> str:
 SYSTEM_PROMPT = _platform_prompt()
 
 # With the Piloto app as the client, `open "Name"` opens and switches apps in
-# every mode. The terminal runner has no such command and keeps Spotlight.
+# every mode. The terminal runner on macOS opens apps only (`cli_open`);
+# elsewhere it has no such command.
 _MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
 _MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
 - Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
+_MAC_CLI_OPEN_LINES = """- To open an app or switch to it, write open "Name" (open "Safari", open "TextEdit"). It works on apps only, not on links or folders. Never use Spotlight (cmd+space) or cmd+tab for that. If the task is only to open the app, write done once it is in front.
+- Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
+CLI_OPEN_COMMAND_LINE = 'open "Name"               (open an app, or switch to it: open "Safari")\n'
 OPEN_COMMAND_LINE = (
     'open "https://example.com" or open "mailto:user@example.com" (draft only, never sends; encode spaces as %20)\n'
     'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
@@ -261,6 +265,7 @@ def system_prompt(
     platform: str | None = None,
     language: str = "",
     app_client: bool = False,
+    cli_open: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
 ) -> str:
@@ -268,6 +273,7 @@ def system_prompt(
 
     app_client: the Piloto app executes the lines (it has `open "Name"`):
     on macOS the prompt lists it and stops suggesting Spotlight.
+    cli_open: the same for the terminal runner, which opens apps only.
 
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
@@ -287,6 +293,10 @@ def system_prompt(
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
+        )
+    elif cli_open and not guide and platform == "macos":
+        prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_CLI_OPEN_LINES).replace(
+            "wait MS ", CLI_OPEN_COMMAND_LINE + "wait MS ", 1
         )
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")

@@ -31,6 +31,7 @@ DENY = [
     "PILOTO run --LIVE --YES-LIVE --text hi",
     "uvx piloto run --live --yes-live --text hi",
     "~/.local/bin/piloto run --live --yes-live --text hi",
+    "pil''oto run --live --yes-live --text hi",
     "cd ~; piloto run --live --yes-live --text hi",
     "true && piloto run --live --no-confirm --text hi",
     "piloto-client connect --mode drive --confirmations off",

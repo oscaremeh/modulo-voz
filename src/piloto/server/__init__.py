@@ -14,10 +14,14 @@ import itertools
 import json
 import logging
 import os
+import re
 import secrets
+import socket
+import stat
 import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from websockets.asyncio.server import serve as listen
@@ -25,6 +29,66 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
+
+
+_CONTROL_NAME = re.compile(r"control-(\d{1,5})\.(sock|json)")
+_CONTROL_FRESH_S = 60.0  # a brain starting right now may not answer yet
+_CONTROL_PROBE_S = 0.5
+
+
+def _refused(family, address):
+    """True only when nobody listens at `address`. Any doubt (a timeout,
+    another error) counts as somebody."""
+    with socket.socket(family, socket.SOCK_STREAM) as probe:
+        probe.settimeout(_CONTROL_PROBE_S)
+        try:
+            probe.connect(address)
+        except ConnectionRefusedError:
+            return True
+        except OSError:
+            return False
+    return False
+
+
+def clean_stale_controls(directory, keep):
+    """Delete the control files that brains which ended badly left in
+    `directory`; returns the deleted names. A file goes only when it is ours,
+    older than a minute, and neither its brain's port nor its own endpoint
+    has anybody listening. `keep` (this brain's file) is never touched."""
+    removed = []
+    try:
+        entries = sorted(Path(directory).iterdir())
+    except OSError:
+        return removed
+    for path in entries:
+        match = _CONTROL_NAME.fullmatch(path.name)
+        if match is None or path.name == Path(keep).name:
+            continue
+        try:
+            info = path.lstat()
+            if hasattr(os, "getuid") and info.st_uid != os.getuid():
+                continue
+            if abs(time.time() - info.st_mtime) < _CONTROL_FRESH_S:
+                continue
+            if match[2] == "sock":
+                if not stat.S_ISSOCK(info.st_mode):
+                    continue
+                endpoint = (socket.AF_UNIX, str(path))
+            else:
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                port = json.loads(path.read_text(encoding="utf-8"))["port"]
+                endpoint = (socket.AF_INET, ("127.0.0.1", int(port)))
+            if not (_refused(socket.AF_INET, ("127.0.0.1", int(match[1]))) and _refused(*endpoint)):
+                continue
+            now = path.lstat()
+            if (now.st_ino, now.st_mtime_ns) != (info.st_ino, info.st_mtime_ns):
+                continue  # a new brain just took this name
+            path.unlink()
+            removed.append(path.name)
+        except (OSError, OverflowError, ValueError, KeyError, TypeError):
+            continue
+    return removed
 
 
 def socket_path(port):
@@ -294,6 +358,7 @@ async def serve(host, port, cfg):
             control = await asyncio.start_unix_server(hub.control, path)
         async with control:
             try:
+                await asyncio.to_thread(clean_stale_controls, Path(path).parent, path)
                 await asyncio.Future()
             finally:
                 # Before the control server closes: it would wait for them.

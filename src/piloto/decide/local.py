@@ -106,6 +106,28 @@ _IMPERATIVE_WORDS = (
     "открой|найди|нажми|напиши|введи|покажи|перейди|закрой|пожалуйста"  # ru
 )
 IMPERATIVE_I18N = re.compile(rf"\b({_IMPERATIVE_WORDS})\b", re.I)
+# Spanish orders to click, press or scroll, as people say them ("dale clic al
+# botón", "pícale ahí", "clic en Guardar"). Matched without accents (speech to
+# text drops them) and only where a clause starts, after a comma or after an
+# opener ("oye", "ahora", "luego"): "me dijo que le diera clic" and "ese clic
+# en la foto no sirvió" tell something, they ask for nothing.
+_CLICK_ES = r"(?:(?:un|otro|doble|triple)\s+)*(?:clic|click|clik|clics|clicks)\b"
+_ON_SCREEN_ES = r"(?:boton|enlace|link|liga|icono|menu|pestana|opcion|casilla|ventana|pagina|pantalla)\b"
+_ORDER_ES = re.compile(
+    r"(?:^|[.,;:!?¡¿\n]|\b(?:y|luego|despues|ahora|entonces)\s)\W{0,8}"
+    r"(?:(?:oye|ok|okay|bueno|a\s+ver|y|ahora|luego|despues|entonces|primero|tambien|solo|ya|nada\s+mas)[\s,]+){0,6}"
+    r"(?:"
+    rf"(?:da|dale|dame|dele|den|denle|haz|hazle|haga|hagale)\s+{_CLICK_ES}|"
+    rf"(?:me\s+|le\s+)?(?:puedes|podrias|puede|podria)\s+(?:dar|darle|hacer|hacerle)\s+{_CLICK_ES}|"
+    r"(?:doble\s+)?(?:clic|click|clik)\s+(?:(?:derecho|izquierdo)\s+)?(?:en|al?|sobre|aqui|ahi)\b|"
+    r"(?:dale|picale|piquele|presiona|presione|oprime|oprima|aprieta|apriete|selecciona|seleccione|elige)\s+"
+    rf"(?:(?:al?|en|sobre)\s+)?(?:(?:el|la|ese|esa|este|esta)\s+)?{_ON_SCREEN_ES}|"
+    r"(?:picale|piquele)\s+(?:al?|en|aqui|ahi|alli|donde)\b|"
+    r"(?:dale|presiona|presione|oprime|oprima|aprieta|apriete)\s+(?:a\s+)?(?:la\s+tecla|enter|escape|scroll)\b|"
+    r"(?:baja|baje|sube|suba|desplazate|desplaza)\s+(?:(?:en|por)\s+)?(?:la\s+|esta\s+)?(?:pagina|pantalla)\b|"
+    r"(?:abreme|abrelo|abrela|buscame|buscalo|buscala|cierralo|cierrala|muestrame|escribelo)\b"
+    r")"
+)
 IMPERATIVE_I18N_PLAIN = re.compile(
     "افتح|ابحث|اضغط|انقر|اكتب|اعرض|اذهب|أغلق|من فضلك|"  # ar
     "खोलो|खोलें|खोजो|खोजें|क्लिक|लिखो|लिखें|दिखाओ|दिखाएं|कृपया|"  # hi
@@ -218,7 +240,12 @@ def risky(text: str) -> bool:
 
 
 def imperative(text: str) -> bool:
-    return bool(IMPERATIVE.search(text) or IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
+    return bool(
+        IMPERATIVE.search(text)
+        or IMPERATIVE_I18N.search(text)
+        or IMPERATIVE_I18N_PLAIN.search(text)
+        or _ORDER_ES.search(strip_marks(normalize(text)))
+    )
 
 
 def risk_level(text: str, levels: int = 5) -> float:

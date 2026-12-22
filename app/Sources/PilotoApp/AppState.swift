@@ -568,6 +568,19 @@ final class AppState: ObservableObject {
     /// company from the recipients. The setting alone never counts.
     var voiceStaysLocal: Bool { BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
 
+    /// Where speech becomes text, for the voice step and Settings. With no
+    /// model picked the brain decides (its own default is Whisper on this
+    /// Mac), so the cloud is named only when the connected brain reported it.
+    enum SpeechPlace: Equatable { case model, thisMac, cloud, brainDecides }
+    var speechPlace: SpeechPlace {
+        if !speechModel.isEmpty { return .model }
+        switch brainReportsVoiceLocal {
+        case true?: return .thisMac
+        case false?: return .cloud
+        case nil: return voiceLocal ? .thisMac : .brainDecides
+        }
+    }
+
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
     func setVoiceLocal(_ on: Bool) {

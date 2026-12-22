@@ -41,14 +41,18 @@ class ExecResult:
     opened_app: str | None = None
     # What an `open` opened, as the client reports it: app | folder | url | draft.
     opened_kind: str | None = None
+    # The opened app's process id (terminal runner only).
+    opened_pid: int | None = None
 
 
 class Executor:
-    def __init__(self, backend, clock: SessionClock, killswitch: KillSwitch | None = None, live: bool = False):
+    def __init__(self, backend, clock: SessionClock, killswitch: KillSwitch | None = None, live: bool = False, opener=None):
         self.backend = backend
         self.clock = clock
         self.killswitch = killswitch or KillSwitch()
         self.live = live
+        # act/openapp.MacOpener in the terminal on macOS; None = `open` is refused.
+        self.opener = opener
         self.user_event_count: Callable[[], int] | None = None
         self.held = HeldState()
         # Where the last posted pointer event went, and where the held mouse
@@ -61,6 +65,18 @@ class Executor:
         if cmd.verb in ELEMENT_VERBS:
             # Only a client that sent the element table can act on its ids.
             res.error = "element commands need a client with an element table"
+            return res
+        if cmd.verb == "open" and self.live and self.opener is not None:
+            try:
+                opened = await asyncio.to_thread(
+                    self.opener.open, cmd.args.get("text", ""), lambda: self.killswitch.stopped
+                )
+            except Exception as exc:
+                res.error = str(exc) or "open failed"
+                return res
+            res.opened_app, res.opened_kind, res.opened_pid = opened.name, "app", opened.pid
+            res.posted_t = self.clock.now()
+            res.injected = True
             return res
         if cmd.verb == "open" and self.live:
             # Opening apps and folders is done by the Piloto app client.

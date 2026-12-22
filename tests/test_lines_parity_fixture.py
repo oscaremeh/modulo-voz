@@ -38,6 +38,16 @@ def fixture() -> dict:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def _reads_differently() -> frozenset:
+    """The code points this Python's Unicode tables read unlike the fixture's."""
+    f = fixture()
+    cps = (cp for a, b in f["domain"] for cp in range(a, b + 1))
+    return frozenset(
+        chr(cp) for i, cp in enumerate(cps) if unicodedata.category(chr(cp)) != f["categories"][2 * i : 2 * i + 2]
+    )
+
+
 def elements_of(e):
     if e is None:
         return None
@@ -191,7 +201,11 @@ def test_element_tables_and_stores_are_the_same():
 
     act = fixture()["act"]
     assert len(act["ax"]) >= 30
-    for case in act["ax"]:
+    # As in the code point sweeps: a newer Python also lowercases letters that
+    # were unassigned in the fixture's Unicode, so leave those cases to it.
+    checked = [x for x in act["ax"] if _reads_differently().isdisjoint(json.dumps(x["in"], ensure_ascii=False))]
+    assert len(checked) >= len(act["ax"]) - 1, "this Python reads too many cases differently"
+    for case in checked:
         try:
             got = _table_out(parse_table(case["in"]["d"]))
         except ValueError as e:

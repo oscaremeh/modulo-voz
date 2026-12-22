@@ -20,7 +20,7 @@ Por defecto usa una llave tuya de la API de Anthropic (`ANTHROPIC_API_KEY`); la 
 Necesitas una Mac con chip Apple (M1 o más nuevo) y macOS 14 o más nuevo. Abre la app **Terminal** y pega:
 
 ```bash
-git clone https://github.com/oscaremeh/modulo-piloto
+git clone -b pantalla https://github.com/oscaremeh/modulo-voz modulo-piloto
 cd modulo-piloto
 ./instalar.sh
 ```
@@ -95,7 +95,7 @@ Dicho sin rodeos:
 - **Las fotos no se guardan en tu disco.** Viven solo en la memoria mientras se usan, como JPEG, y luego se tiran.
 - **Los campos de contraseña se tapan** antes de mandar la foto. Claude no ve lo que escribes ahí.
 - **Tu voz no sale de tu Mac.** Whisper la convierte en texto dentro de tu computadora; a Claude solo le llega el texto.
-- **Bitácora de texto, solo en tu Mac.** Cuando usas Piloto desde la terminal (`piloto run`), guarda un archivo de texto por sesión en una carpeta `runs/` (dentro de la carpeta desde donde lo corres): tiempos, eventos, lo que pediste, los comandos que decidió y el texto que escribió por ti. **No guarda imágenes**: de cada foto solo anota su tamaño y la hora. Los archivos solo los puedes leer tú (permisos de dueño). La app solo escribe esta bitácora si arrancas el cerebro con `--runs-dir`. Puedes borrar la carpeta `runs/` cuando quieras.
+- **Bitácora de texto, solo en tu Mac.** Cuando usas Piloto desde la terminal (`piloto run`), guarda un archivo de texto por sesión en una carpeta `runs/` (dentro de la carpeta desde donde lo corres): tiempos, eventos, lo que pediste, lo que respondió el modelo y los comandos que decidió. **No guarda lo que escribió por ti**, solo cuántas letras fueron (por ejemplo, `[texto: 12 caracteres]`), por si era una contraseña; las teclas sueltas quedan como `[tecla]` y las claves reconocibles (de API, tokens) se tapan. Lo que tú pides sí se guarda: si dictas una contraseña dentro del pedido, puede quedar ahí. **No guarda imágenes**: de cada foto solo anota su tamaño y la hora. Los archivos solo los puedes leer tú (permisos de dueño). La app solo escribe esta bitácora si arrancas el cerebro con `--runs-dir`. Puedes borrar la carpeta `runs/` cuando quieras.
 
 ## Seguridad
 
@@ -148,6 +148,14 @@ make doctor
 | Algo se quedó a medias | Vuelve a correr `./instalar.sh`: es seguro repetirlo. |
 
 Otros comandos útiles: `make help`.
+
+### Correr las pruebas
+
+Las pruebas de Python necesitan el extra `[dev]`. `make test-python` lo instala solo. Para instalarlo a mano:
+
+```bash
+uv pip install --python .venv/bin/python -e '.[dev]'
+```
 
 ## Licencia
 

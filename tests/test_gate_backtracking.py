@@ -10,10 +10,12 @@ runs the same list on the Rust engine.
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from piloto.safety import gate as g
@@ -38,12 +40,17 @@ CAP_MS = 10.0
 ABORT_MS = 200.0
 
 
+# CPU time of this thread, not the wall clock: a search only computes, so other
+# work on the machine must not count as the pattern's.
+_clock = time.thread_time
+
+
 def _ms(check, text: str, runs: int = 5) -> float:
     best = float("inf")
     for _ in range(runs):
-        start = time.perf_counter()
+        start = _clock()
         check(text)
-        best = min(best, time.perf_counter() - start)
+        best = min(best, _clock() - start)
     return best * 1000
 
 
@@ -79,16 +86,18 @@ def _whole(prefix: str, unit: str, length: int) -> str:
 STARTUP_S = 120.0
 CASE_S = 10.0
 STALL_S = 120.0
+# The sweep is split between this many children, each with its own test.
+PARTS = 4
 
 
-def _sweep(say) -> None:
+def _sweep(say, part: int = 0, parts: int = 1) -> None:
     say("ready")
     for prefix in DATA["prefixes"]:
-        for unit in DATA["units"]:
+        for unit in DATA["units"][part::parts]:
             for name, check in CHECKS.items():
                 label = f"{name} {prefix!a} + {unit!a}"
                 say(f"case {label}")
-                start = time.perf_counter()
+                start = _clock()
                 aborted = next((n for n in DATA["sizes"] if _ms(check, prefix + unit * n, 1) > ABORT_MS), None)
                 if aborted is not None:
                     say(f"slow {label} x {aborted}: over {ABORT_MS} ms")
@@ -106,15 +115,32 @@ def _sweep(say) -> None:
                         say(f"slow {label}: {what} {grown[0]:.2f} -> {grown[1]:.2f} ms")
                 if all(_ms(check, cap_text, runs) > CAP_MS for runs in TRIES):
                     say(f"slow {label}: over {CAP_MS} ms at the cap")
-                took = time.perf_counter() - start
+                took = _clock() - start
                 if took > CASE_S:
                     say(f"slow {label}: the case took {took:.1f} s")
     say("done")
 
 
+def test_the_parts_cover_every_unit():
+    parts = [u for i in range(PARTS) for u in DATA["units"][i::PARTS]]
+    assert sorted(parts) == sorted(DATA["units"])
+
+
 def test_every_deny_pattern_stays_linear_on_adversarial_repeats():
+    with ThreadPoolExecutor(PARTS) as pool:
+        slow = [line for found in pool.map(_run_part, range(PARTS)) for line in found]
+    assert not slow, "\n".join(slow)
+
+
+def test_a_quadratic_pattern_is_caught():
+    bad = re.compile(r"a+$").search
+    small, big = "a" * 1000 + "b", "a" * 2000 + "b"
+    assert _grows(bad, small, big)
+
+
+def _run_part(part: int) -> list[str]:
     child = subprocess.Popen(
-        [sys.executable, __file__],
+        [sys.executable, __file__, str(part), str(PARTS)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -157,8 +183,8 @@ def test_every_deny_pattern_stays_linear_on_adversarial_repeats():
         child.wait()
     output = "\n".join(other[-30:])
     assert finished or slow, f"the sweep stopped at {current} (exit {child.returncode}):\n{output}"
-    assert not slow, "\n".join(slow)
+    return slow
 
 
 if __name__ == "__main__":
-    _sweep(lambda line: print(line, flush=True))
+    _sweep(lambda line: print(line, flush=True), int(sys.argv[1]), int(sys.argv[2]))

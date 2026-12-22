@@ -246,7 +246,7 @@ def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monke
     out = capsys.readouterr().out
     assert code == 0, out
     assert "dry-run" in out and "cmd 1.1  click 40 50" in out and "would post: mouse_move(40.5,50.5)" in out
-    assert "result: done after 2 turn(s)" in out and "clicked Apply" in out
+    assert "result: done after 2 turn(s)" in out and "Ensayo, no hice nada: clicked Apply" in out
     assert len(server.requests) == 2 and KEY not in out
     assert offline == []
 

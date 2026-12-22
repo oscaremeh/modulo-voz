@@ -4,7 +4,9 @@ passwords or change what other apps may do.
 Terminals (Terminal, iTerm, Warp, Ghostty...), script and automation tools
 (Script Editor, Automator, Shortcuts), code editors, Keychain Access, Disk
 Utility, Activity Monitor and Console, and System Settings' Privacy &
-Security panes. The safety gate refuses (deny, never ask) `open` of one of
+Security panes. Code editors and SSH clients count because they hold a
+terminal (VS Code, Cursor, Zed, Sublime Text, Windsurf, BBEdit, JetBrains,
+Termius). The safety gate refuses (deny, never ask) `open` of one of
 them, of a file that would run in one (a .command or .sh script, a workflow),
 and any input line while one is in front.
 
@@ -72,7 +74,69 @@ BLOCKED_NAMES = frozenset(
 _ALL_BLOCKED = BLOCKED_NAMES | LOCALIZED_BLOCKED
 _BLOCKED_NO_SPACES = frozenset(n.replace(" ", "") for n in _ALL_BLOCKED)
 
-BLOCKED_BUNDLES = frozenset(
+# Code editors and SSH clients by name, split by whether the name is also an
+# ordinary word or the start of one ("windsurf en Cancún", "golandrinas",
+# "sublime"): in a launcher those count only when they are all of the text,
+# the others also at its start.
+EDITOR_NAMES = frozenset(
+    {
+        "vs code",
+        "sublime text",
+        "bbedit",
+        "termius",
+        "intellij",
+        "intellij idea",
+        "pycharm",
+        "webstorm",
+        "clion",
+        "rubymine",
+        "phpstorm",
+        "datagrip",
+        "rustrover",
+        "android studio",
+    }
+)
+EDITOR_WORDS = frozenset({"zed", "sublime", "windsurf", "goland", "rider", "fleet"})
+_EDITORS_NO_SPACES = frozenset(n.replace(" ", "") for n in EDITOR_NAMES | EDITOR_WORDS)
+# What an app's file or menu name adds to those: "PyCharm Community Edition",
+# "Zed Preview", "Windsurf - Next", "Code - Insiders", "Sublime Text 4",
+# "PyCharm 2024.3". Any other word after the name is not the app.
+_EDITOR_APP = re.compile(
+    r"^(?:jetbrains )?(?:"
+    + "|".join(
+        re.escape(n).replace(r"\ ", " ?")
+        for n in sorted(EDITOR_NAMES | EDITOR_WORDS | {"visual studio code", "code", "vscodium"}, key=len, reverse=True)
+    )
+    + r")(?:[ \-]*\b(?:insiders?|preview|nightly|dev|next|beta|eap|ce|edu|community|professional|ultimate|"
+    r"edition|\d+(?:\.\d+)*))*$"
+)
+
+# Code editors by bundle id. The gate's rule for Return in an editor reads the
+# same list (gate.CODE_EDITOR_APPS), so an editor known there is blocked here.
+CODE_EDITOR_BUNDLES = frozenset(
+    {
+        "com.apple.dt.xcode",
+        "com.microsoft.vscode",
+        "com.todesktop.230313mzl4w4u92",  # Cursor
+        "com.jetbrains.intellij",
+        "com.jetbrains.intellij.ce",
+        "com.jetbrains.pycharm",
+        "com.jetbrains.pycharm.ce",
+        "com.jetbrains.webstorm",
+        "com.jetbrains.goland",
+        "com.jetbrains.clion",
+        "com.jetbrains.rider",
+        "com.jetbrains.rubymine",
+        "com.jetbrains.phpstorm",
+        "com.jetbrains.datagrip",
+        "com.jetbrains.rustrover",
+        "com.google.android.studio",
+        "com.sublimetext.3",
+        "com.sublimetext.4",
+    }
+)
+
+BLOCKED_BUNDLES = CODE_EDITOR_BUNDLES | frozenset(
     {
         "com.apple.terminal",
         "com.googlecode.iterm2",
@@ -85,11 +149,20 @@ BLOCKED_BUNDLES = frozenset(
         "com.apple.console",
         "com.apple.diskutility",
         "com.apple.activitymonitor",
-        "com.apple.dt.xcode",
-        "com.microsoft.vscode",
         "com.microsoft.vscodeinsiders",
         "com.vscodium",
-        "com.todesktop.230313mzl4w4u92",
+        "com.sublimetext.2",
+        "dev.zed.zed",
+        "dev.zed.zed-preview",
+        "dev.zed.zed-nightly",
+        "dev.zed.zed-dev",
+        "com.exafunction.windsurf",
+        "com.exafunction.windsurf-next",
+        "com.barebones.bbedit",
+        "com.jetbrains.pycharm.edu",
+        "com.termius.mac",
+        "com.termius-dmg.mac",
+        "com.termius-beta.mac",
         "dev.warp.warp-stable",
         "dev.warp.warp",
         "com.mitchellh.ghostty",
@@ -178,7 +251,11 @@ def is_blocked_app(name: str | None) -> bool:
     ks = keys(name)
     if ks[0] in BLOCKED_BUNDLES:
         return True
-    return any(k in _ALL_BLOCKED or k.replace(" ", "") in _BLOCKED_NO_SPACES for k in ks if k)
+    return any(
+        k in _ALL_BLOCKED or k.replace(" ", "") in _BLOCKED_NO_SPACES or _EDITOR_APP.match(k) is not None
+        for k in ks
+        if k
+    )
 
 
 def is_settings(name: str | None) -> bool:
@@ -243,7 +320,9 @@ _MIN_PREFIX = 3
 # Words Spotlight also finds a terminal by.
 LAUNCHER_ONLY = frozenset({"shell", "zsh", "bash", "commandline", "lineadecomandos", "tty"})
 # A name this long at the start of the text still finds the app.
-_LONG_NAMES = frozenset(n for n in _BLOCKED_NO_SPACES if len(n) >= 4)
+_LONG_NAMES = frozenset(
+    n for n in _BLOCKED_NO_SPACES | {e.replace(" ", "") for e in EDITOR_NAMES} if len(n) >= 4
+)
 
 
 def is_launcher(name: str | None) -> bool:
@@ -270,7 +349,7 @@ def names_blocked_app(text: str | None) -> bool:
         return True
     if len(flat) < (_MIN_PREFIX if flat.isascii() else 2):
         return False
-    return any(n.startswith(flat) for n in _BLOCKED_NO_SPACES) or any(
+    return any(n.startswith(flat) for n in _BLOCKED_NO_SPACES | _EDITORS_NO_SPACES) or any(
         n.startswith(t) for n in _ALL_BLOCKED
     )
 

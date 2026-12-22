@@ -9,7 +9,8 @@
                             ("stop", "arrête", "توقف" ...): the session stops
                             the running task instead of starting a new one
 
-Stop words are whole utterances only, so "stop the timer" stays a task.
+Stop words are whole utterances only, so "stop the timer" and "espera a que
+cargue y dale clic" stay tasks.
 """
 
 from __future__ import annotations
@@ -106,6 +107,35 @@ _STOP_WORDS = {
     "cancelalo",
     "frena",
     "ya basta",
+    "ya para",
+    "para todo",
+    "párale",
+    "ya párale",
+    "detén",
+    "detén eso",
+    "detén todo",
+    "ya detente",
+    "no sigas",
+    "ya no sigas",
+    "no le sigas",
+    "ya no le sigas",
+    "no continúes",
+    "ya no continúes",
+    "espera",
+    "no espera",
+    "espera tantito",
+    "espera un momento",
+    "espera un segundo",
+    "espérate",
+    "no espérate",
+    "espérate tantito",
+    "espérate un momento",
+    "espérate un segundo",
+    "espérame",
+    "espérame tantito",
+    "espere",
+    "aguanta",
+    "aguarda",
     # German
     "stopp",
     "abbrechen",
@@ -144,7 +174,7 @@ _STOP_WORDS = {
     "отмена",
 }
 _STOP_WORDS = {_norm(w) for w in _STOP_WORDS}
-_POLITE = r"hey|ok|okay|please|piloto|s'il te plait|por favor|bitte|من فضلك"
+_POLITE = r"hey|oye|ok|okay|please|piloto|s'il te plait|por favor|bitte|من فضلك"
 _LEAD = re.compile(rf"^(?:(?:{_POLITE})\s+)+")
 _TRAIL = re.compile(rf"(?:\s+(?:{_POLITE}))+$")
 
@@ -154,6 +184,9 @@ def is_stop(text: str) -> bool:
     s = _TRAIL.sub("", _LEAD.sub("", s)).strip()
     if s in _STOP_WORDS:
         return True
-    # "stop, stop" / "arrête arrête"
+    # "stop, stop" / "arrête arrête" / "no sigas, no sigas"
     parts = s.split()
-    return len(parts) in (2, 3) and len(set(parts)) == 1 and parts[0] in _STOP_WORDS
+    return any(
+        len(parts) % n == 0 and parts == parts[: len(parts) // n] * n and " ".join(parts[: len(parts) // n]) in _STOP_WORDS
+        for n in (2, 3)
+    )

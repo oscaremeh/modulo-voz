@@ -75,9 +75,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/oscaremeh/modulo-piloto"
-Repository = "https://github.com/oscaremeh/modulo-piloto"
-Issues = "https://github.com/oscaremeh/modulo-piloto/issues"
+Homepage = "https://github.com/oscaremeh/modulo-voz/tree/pantalla"
+Repository = "https://github.com/oscaremeh/modulo-voz"
+Issues = "https://github.com/oscaremeh/modulo-voz/issues"
 
 [project.optional-dependencies]
 # Live microphone input. Not needed for --voice-file.

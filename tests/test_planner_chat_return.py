@@ -152,7 +152,7 @@ def test_return_in_a_search_or_address_field_runs_without_asking(monkeypatch, fi
 
 
 def expected(app, action):
-    """Terminals, Xcode, VS Code and Cursor are blocked apps: any input line
+    """Terminals and code editors are blocked apps: any input line
     there is denied before the Return rules below are read."""
     return "deny" if is_blocked_app(app) else action
 
@@ -293,6 +293,25 @@ def test_return_in_a_code_editors_own_text_area_runs_without_asking(monkeypatch,
 
 
 @pytest.mark.parametrize("app", CODE_EDITORS)
+def test_the_code_editor_rule_holds_under_the_block(app):
+    """Every code editor is denied first; the Return rule below it still
+    clears the editor's own area only, never a chat, a terminal or an
+    unnamed box."""
+    assert is_blocked_app(app)
+    assert not any(return_may_send(f, app) for f in CODE_AREAS)
+    for field in (
+        BODY,
+        DOC,
+        el(1, "AXTextArea", "Chat Input", 0, 0),
+        el(1, "AXTextArea", "Terminal 1, zsh", 0, 0),
+        el(1, "AXTextArea", "Editor content", 0, 0, ancestor="Chat"),
+        el(1, "AXTextArea", "Editor content", 0, 0, ancestor="Terminal"),
+        el(1, "AXTextArea", "Source Editor", 0, 0, layer="ssh session"),
+    ):
+        assert return_may_send(field, app), field
+
+
+@pytest.mark.parametrize("app", CODE_EDITORS)
 @pytest.mark.parametrize(
     "field",
     [
@@ -401,10 +420,13 @@ def test_every_focus_the_brain_names_must_be_an_editor_area(monkeypatch):
     # The planned focus is the note body, the client reports a chat box: asks.
     chat = el(2, "AXTextArea", "Ask Copilot", 0, 0)
     code = CODE_AREAS[1]
-    assert verdict(monkeypatch, "press return", [code, chat], app="com.jetbrains.intellij").action == "confirm"
-    assert verdict(monkeypatch, "press return", [code, code], app="com.jetbrains.intellij").action == "allow"
-    # VS Code is a blocked app: denied whatever the focus.
-    assert verdict(monkeypatch, "press return", [code, code], app="com.microsoft.VSCode").action == "deny"
+    # Code editors are blocked apps: denied whatever the focus.
+    for app in CODE_EDITORS:
+        assert verdict(monkeypatch, "press return", [code, chat], app=app).action == "deny"
+        assert verdict(monkeypatch, "press return", [code, code], app=app).action == "deny"
+    # The rule under the block still tells the two apart.
+    assert [return_may_send(f, "com.jetbrains.intellij") for f in (code, chat)] == [False, True]
+    assert verdict(monkeypatch, "press return", [BODY, chat], app="com.apple.Notes").action == "confirm"
     assert verdict(monkeypatch, "press return", [BODY, DOC], app="com.apple.Notes").action == "allow"
 
 
@@ -595,9 +617,10 @@ def test_a_scroll_keeps_the_app_only_on_an_element_dict(hit, keeps):
 
 @pytest.mark.parametrize("name", ["Editor for terminal_output", "Editor for chat_panel"])
 def test_an_underscore_separates_words_in_names(monkeypatch, name):
-    assert verdict(
-        monkeypatch, "press return", el(1, "AXTextArea", name, 0, 0), app="com.jetbrains.pycharm"
-    ).action == ("confirm")
+    field = el(1, "AXTextArea", name, 0, 0)
+    assert return_may_send(field, "com.jetbrains.pycharm")
+    assert verdict(monkeypatch, "press return", field, app="com.jetbrains.pycharm").action == "deny"
+    assert verdict(monkeypatch, "press return", field, app="com.apple.Notes").action == "confirm"
 
 
 def test_a_scroll_over_the_note_itself_keeps_the_exemption(monkeypatch):

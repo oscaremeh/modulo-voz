@@ -1100,7 +1100,8 @@ def watch_user_input(brain, executor, loop):
 async def _run_async(args, cfg: Config) -> int:
     from .act.backend import make_input_backend
     from .act.executor import Executor
-    from .brain import Brain, BrainConfig, Printer, timing_table
+    from .act.openapp import make_opener
+    from .brain import Brain, BrainConfig, Printer, rehearsal, timing_table
     from .capture.backends import make_backend
     from .capture.capturer import Capturer
     from .capture.displays import cursor_position, pick_display
@@ -1148,7 +1149,7 @@ async def _run_async(args, cfg: Config) -> int:
         return 2
     killswitch = KillSwitch()
     exec_backend = make_input_backend(live)
-    executor = Executor(exec_backend, clock, killswitch, live=live)
+    executor = Executor(exec_backend, clock, killswitch, live=live, opener=make_opener() if live else None)
     call_soon = asyncio.get_running_loop().call_soon_threadsafe
 
     def capture_lost() -> None:
@@ -1219,6 +1220,7 @@ async def _run_async(args, cfg: Config) -> int:
             coordinate_space=cfg.coordinate_space,
             language=cfg.stt_language,
             dry_run=not live,
+            cli_open=sys.platform == "darwin",
             show_events=not args.quiet,
         ),
     )
@@ -1302,16 +1304,19 @@ async def _run_async(args, cfg: Config) -> int:
             voice_task.cancel()
         await aclose_all()
 
+    summary = result.summary
+    if brain.cfg.dry_run and result.status in ("done", "unverified"):
+        summary = rehearsal(summary)
     if result.status == "unverified":
         out(
             f"result: unverified after {result.turns} turn(s), {result.commands} command(s); "
-            f"model claimed: {result.summary}"
+            f"model claimed: {summary}"
         )
         out(f"  why: {result.error}")
     else:
         out(
             f"result: {result.status} after {result.turns} turn(s), {result.commands} command(s)"
-            + (f": {result.summary}" if result.summary else "")
+            + (f": {summary}" if summary else "")
             + (f" [{result.error}]" if result.error else "")
         )
     print(

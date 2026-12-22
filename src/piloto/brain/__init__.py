@@ -1,6 +1,6 @@
 """The planner loop: context in, streamed command lines out, dispatched live."""
 
-from .loop import Brain, BrainConfig, Printer, RunResult, timing_table
+from .loop import Brain, BrainConfig, Printer, RunResult, rehearsal, timing_table
 from .prompt import SYSTEM_PROMPT, build_context, system_prompt
 
 __all__ = [
