@@ -4,6 +4,14 @@ Le hablas en español a tu Mac y Claude ve tu pantalla y hace clic por ti.
 
 ![Módulo Piloto](docs/hero.jpg)
 
+<p align="center">
+  <img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT">
+  <img src="https://img.shields.io/badge/python-%E2%89%A5%203.11-3776AB?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/swift-macOS%2014%2B-F05138?logo=swift&logoColor=white" alt="Swift, macOS 14 o más nuevo">
+  <img src="https://img.shields.io/badge/Claude-ve%20tu%20pantalla-D97757" alt="Claude ve tu pantalla">
+  <img src="https://img.shields.io/badge/pruebas-5992%20pasan-success" alt="Pruebas: 5992 pasan">
+</p>
+
 ## Qué hace
 
 Mantienes apretada la tecla **Option de la derecha**, dices lo que quieres («dale clic al botón Descargar») y sueltas la tecla. Piloto:
@@ -64,7 +72,7 @@ La primera vez que abres Piloto, tu Mac te pide permisos. Dale que sí a los cua
 ### Dos pruebas para empezar
 
 - Abre cualquier página que tenga un botón «Descargar» y di: **«Dale clic al botón Descargar»**.
-- Con Safari o Chrome abierto, di: **«Busca gatos en Google y abre el primer resultado»**.
+- Di: **«Abre la Calculadora»**.
 
 Empieza en modo **solo mirar** (abajo) para ver qué haría antes de dejarlo actuar.
 
